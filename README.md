@@ -37,7 +37,11 @@ npm ci
 npm run build
 ```
 
-Then load the `dist/` folder as in step 4 above.
+Then load the `dist/` folder as in step 3 above.
+
+#### Testing
+
+Everything Float promises is listed in [`tests/requirements.md`](tests/requirements.md), one behavior per row, each with an automated test or marked for manual checking. `npm test` builds the extension and runs every test in a real headless browser. It fails if any behavior meant to be tested automatically has no test. It expects Helium at its default install path; set `FLOAT_TEST_BROWSER` to use another Chromium browser.
 
 ---
 #### Configuration

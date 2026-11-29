@@ -119,6 +119,11 @@ export class Palette {
     return this.#replace ? 'edit' : (this.#scope ?? '');
   }
 
+  /** The input has focus (its root's, so it holds while the window is in the background). */
+  get focused(): boolean {
+    return (this.#input.getRootNode() as ShadowRoot).activeElement === this.#input;
+  }
+
   constructor(parent: Node, opts: PaletteOptions) {
     this.#opts = opts;
     this.#input = el('input', 'input');
@@ -431,7 +436,8 @@ export class Palette {
       if (this.#pendingEnter !== null) {
         const alt = this.#pendingEnter;
         this.#pendingEnter = null;
-        this.#activate(0, alt);
+        // The row selected now: the top one, or the one `keep`/`select` chose.
+        this.#activate(this.#selected, alt);
       } else if (res.more) this.#queryOlder(id, text);
     });
   }

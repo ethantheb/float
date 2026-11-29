@@ -340,3 +340,68 @@ req('R114', 'Opening the overlay makes no `chrome-extension://` requests from th
   await closed(t, ov);
   t.deepEqual(seen.filter((u) => u.startsWith('chrome-extension://')), []);
 });
+
+req('R119', 'On a page with an open modal dialog, the overlay opens above it and takes the typing; Esc closes the overlay and leaves the dialog open.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/dialog'));
+  const dialog = () => page.evaluate(() => ({ modal: document.querySelector('dialog').matches(':modal'), value: document.querySelector('#i').value }));
+  t.ok((await dialog()).modal, 'the dialog is modal');
+
+  const ov = await t.overlay(page);
+  await t.command('open-palette', tabId);
+  await t.waitFor(() => ov.isOpen(), { what: 'overlay open' });
+  t.ok(await ov.focused(), 'input is in the palette');
+  // Above the dialog: the panel's bar is what's under the pointer there.
+  t.equal(await page.evaluate(() => document.elementFromPoint(450, 100)?.nodeName), 'FLOAT-ROOT', 'the overlay is on top');
+
+  await ov.type('abc');
+  t.equal(await ov.value(), 'abc', 'the palette took the typing');
+  t.equal((await dialog()).value, '', "the dialog's input did not");
+
+  await ov.press('Escape');
+  await closed(t, ov);
+  t.ok((await dialog()).modal, 'the dialog is still open');
+
+  // Controls: with the overlay closed, typing reaches the dialog's input and Esc closes the dialog.
+  await page.keyboard.type('x');
+  t.equal((await dialog()).value, 'x', 'typing reaches the dialog without the overlay');
+  await page.keyboard.press('Escape');
+  await t.waitFor(() => page.evaluate(() => !document.querySelector('dialog').open), { what: 'Esc closes the dialog itself' });
+});
+
+req('R120', 'The overlay opened while the page is still loading stays open and focused once the page finishes loading.', async (t) => {
+  const url = t.server.url('/slow');
+  const tabId = await t.evalSw(async (u) => (await chrome.tabs.create({ url: u, active: true })).id, url);
+  const page = await t.waitFor(async () => (await t.env.browser.pages()).find((p) => p.url() === url), { what: 'the slow page' });
+  await t.waitFor(() => page.evaluate(() => typeof copies === 'number'), { what: 'the page partly loaded' });
+  t.equal(await page.evaluate(() => [document.readyState, copies].join()), 'loading,0', 'still loading: the declared content script has not run');
+
+  // Opening it now injects a copy of the content script.
+  const ov = await t.overlay(page);
+  await t.command('open-palette', tabId);
+  await t.waitFor(() => ov.isOpen(), { what: 'overlay open while loading' });
+  t.equal(await page.evaluate(() => copies), 1, 'a copy was injected');
+
+  // The page finishes, and the declared copy starts (its announcement is synchronous, so any teardown already happened).
+  t.server.release();
+  await t.waitFor(() => page.evaluate(() => document.readyState === 'complete' && copies === 2), { what: 'the declared content script ran' });
+  t.ok(await ov.isOpen(), 'still open');
+  t.ok(await ov.focused(), 'still focused');
+  t.equal(await page.evaluate(() => document.querySelectorAll('float-root').length), 1, 'one palette on the page');
+  await ov.type('abc');
+  t.equal(await ov.value(), 'abc', 'and it still takes typing');
+});
+
+req('R121', 'Closing the overlay opened above a modal dialog leaves no Float element inside the dialog.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/dialog'));
+  const inDialog = () => page.evaluate(() => !!document.querySelector('dialog float-root'));
+  const ov = await t.overlay(page);
+  await t.command('open-palette', tabId);
+  await t.waitFor(() => ov.isOpen(), { what: 'overlay open' });
+  // Control: while open, the overlay has to be inside the dialog (the rest of the page is inert).
+  t.ok(await inDialog(), 'while open, the overlay is inside the dialog');
+
+  await ov.press('Escape');
+  await closed(t, ov);
+  t.equal(await inDialog(), false, 'closed, it is no longer inside the dialog');
+  t.ok(await page.evaluate(() => document.querySelector('dialog').matches(':modal')), 'the dialog is still open');
+});

@@ -3,8 +3,13 @@ import { applyAppearance, loadSettings, onSettingsChanged } from '../shared/sett
 import { createHost, unzoom } from '../ui/host';
 import { Palette } from '../ui/palette';
 
-// A newer copy of this script (re-injection, or the extension was reloaded) replaces older ones.
-document.dispatchEvent(new CustomEvent('float:takeover'));
+/**
+ * Announced by each copy of this script as it starts. Copies meet when one is injected on demand
+ * (the tab loaded before the extension, or hadn't finished loading) and the declared one runs later,
+ * or when the extension is reloaded or updated under the page. A copy still connected to the
+ * extension cancels the event and keeps the page; an orphaned one hands it over.
+ */
+const TAKEOVER = 'float:takeover';
 
 /** Events that must not reach the page while the palette has them (e.g. YouTube's `k` hotkey). */
 const ISOLATED = [
@@ -22,6 +27,15 @@ let previousFocus: HTMLElement | null = null;
 let open = false;
 /** `devicePixelRatio` at 100% zoom, from the zoom sent at open. */
 let screenDpr = 1;
+/** Live, so finding an open modal dialog doesn't scan the page. */
+const dialogs = document.getElementsByTagName('dialog');
+
+/** A modal dialog makes everything outside it inert, so the palette goes inside the topmost one. */
+function place(): void {
+  let parent: Element = document.documentElement;
+  for (const d of dialogs) if (d.matches(':modal')) parent = d;
+  if (host!.parentNode !== parent) parent.append(host!);
+}
 
 function build(): void {
   if (host) return;
@@ -44,9 +58,10 @@ function deepActiveElement(): HTMLElement | null {
   return a as HTMLElement | null;
 }
 
-function show({ results, zoom, edit, scope }: Toggle): void {
+/** Returns false if the palette couldn't keep focus (e.g. the page traps it), and is closed. */
+function show({ results, zoom, edit, scope }: Toggle): boolean {
   build();
-  if (!host!.isConnected) document.documentElement.append(host!);
+  if (!open) place();
   // Switching modes while open keeps the focus saved at the first open (now it's the palette's).
   const wasOpen = open;
   if (!wasOpen) previousFocus = deepActiveElement();
@@ -56,13 +71,20 @@ function show({ results, zoom, edit, scope }: Toggle): void {
   // One task: results render and the panel shows in the same frame.
   if (!wasOpen) host!.showPopover();
   palette!.open(results, edit, scope);
+  // A focus trap takes focus straight back (the blur already closed it); an inert page never gives it.
+  if (palette!.focused) return true;
+  hide(false);
+  return false;
 }
 
 function hide(restoreFocus: boolean): void {
   // Hiding blurs the input, which re-enters here.
   if (!open) return;
   open = false;
-  host!.hidePopover();
+  // The page may have removed the host (or the dialog holding it), which hides it.
+  if (host!.matches(':popover-open')) host!.hidePopover();
+  // Leave the dialog `place()` put it in: page code owns that subtree.
+  if (host!.parentNode !== document.documentElement) document.documentElement.append(host!);
   palette!.reset();
   if (restoreFocus) previousFocus?.focus?.({ preventScroll: true });
   previousFocus = null;
@@ -71,31 +93,26 @@ function hide(restoreFocus: boolean): void {
 const onMessage = (msg: Message, _sender: chrome.runtime.MessageSender, sendResponse: (r: boolean) => void) => {
   if (msg.type !== 'toggle') return;
   // The same shortcut closes the palette; another one switches it to that mode.
-  if (open && palette!.mode === (msg.edit ? 'edit' : (msg.scope ?? ''))) hide(true);
-  else show(msg);
-  sendResponse(true);
+  // Answers false when it couldn't show, so the worker opens the fallback.
+  if (open && palette!.mode === (msg.edit ? 'edit' : (msg.scope ?? ''))) {
+    hide(true);
+    sendResponse(true);
+  } else sendResponse(show(msg));
 };
-chrome.runtime.onMessage.addListener(onMessage);
 
-// Zooming while open resizes the viewport.
-addEventListener('resize', () => open && unzoom(host!, screenDpr));
-
-onSettingsChanged(() => void loadSettings().then((s) => host && applyAppearance(host, s)));
-
-document.addEventListener(
-  'float:takeover',
-  () => {
-    host?.remove();
-    host = undefined;
-    open = false;
-    try {
-      chrome.runtime.onMessage.removeListener(onMessage);
-    } catch {
-      // Context already invalidated.
-    }
-  },
-  { once: true },
-);
+function onTakeover(e: Event): void {
+  // Still connected (e.g. injected before the declared copy ran, maybe already open): keep the page.
+  if (chrome.runtime?.id) return e.preventDefault();
+  document.removeEventListener(TAKEOVER, onTakeover);
+  host?.remove();
+  host = undefined;
+  open = false;
+  try {
+    chrome.runtime.onMessage.removeListener(onMessage);
+  } catch {
+    // Context already invalidated.
+  }
+}
 
 /** Lays the palette out once, unpainted (show, layout, hide in one task), to set up fonts ahead of the first open. */
 function warm(): void {
@@ -105,12 +122,21 @@ function warm(): void {
   host.hidePopover();
 }
 
-// Build the hidden palette while the page is idle so opening is just a visibility toggle,
-// then warm it up only when the page is idle again (no timeout: an open does this anyway).
-requestIdleCallback(
-  () => {
-    build();
-    requestIdleCallback(warm);
-  },
-  { timeout: 3000 },
-);
+function start(): void {
+  chrome.runtime.onMessage.addListener(onMessage);
+  document.addEventListener(TAKEOVER, onTakeover);
+  // Zooming while open resizes the viewport.
+  addEventListener('resize', () => open && unzoom(host!, screenDpr));
+  onSettingsChanged(() => void loadSettings().then((s) => host && applyAppearance(host, s)));
+  // Build the hidden palette while the page is idle so opening is just a visibility toggle,
+  // then warm it up only when the page is idle again (no timeout: an open does this anyway).
+  requestIdleCallback(
+    () => {
+      build();
+      requestIdleCallback(warm);
+    },
+    { timeout: 3000 },
+  );
+}
+
+if (document.dispatchEvent(new CustomEvent(TAKEOVER, { cancelable: true }))) start();

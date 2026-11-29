@@ -38,6 +38,11 @@ export async function waitFor(fn, { timeout = 5000, what = 'condition' } = {}) {
 /** A tiny web server for pages with known titles, so tests don't touch the internet. */
 function startServer() {
   const requests = [];
+  /** `/slow` responses, held open (the page still loading) until `release()`. */
+  const held = [];
+  const release = () => {
+    for (const res of held.splice(0)) res.end('</body></html>');
+  };
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     requests.push(url.pathname);
@@ -49,6 +54,20 @@ function startServer() {
     if (kind === 'p') return html(`<title>${decodeURIComponent(arg)}</title>`);
     if (kind === 'untitled' || url.pathname === '/') return html('');
     if (kind === 'keys') return html('<title>Keys</title>', '<script>window.keys=[];addEventListener("keydown",e=>keys.push(e.key),true);addEventListener("keypress",e=>keys.push(e.key),true)</script><input id=i>');
+    // An open modal dialog, which makes the rest of the page inert.
+    if (kind === 'dialog') return html('<title>Dialog</title>', '<dialog><input id=i></dialog><script>document.querySelector("dialog").showModal()</script>');
+    // A focus trap (like a modal library's): focus that leaves the box is pulled back to its input.
+    if (kind === 'trap') {
+      return html('<title>Trap</title>', '<div id=box><input id=i></div><script>i.focus();document.addEventListener("focusin",e=>{if(!box.contains(e.target))i.focus()},true)</script>');
+    }
+    // A page that stays loading until the test calls `server.release()`. It counts the content
+    // script copies that start in it (each announces itself with a `float:takeover` event).
+    if (kind === 'slow') {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.write('<!doctype html><html><head><title>Slow</title></head><body><script>window.copies=0;document.addEventListener("float:takeover",()=>copies++)</script><p>loading</p>');
+      held.push(res);
+      return;
+    }
     if (kind === 'csp') {
       return html('<title>Strict</title>', '<p>strict page</p>', {
         'content-security-policy': "default-src 'none'; style-src 'none'; script-src 'none'; require-trusted-types-for 'script'",
@@ -61,7 +80,7 @@ function startServer() {
     server.listen(0, '127.0.0.1', () => {
       const port = server.address().port;
       // `*.test` resolves to this machine (see the browser flag), so hosts can look real.
-      ok({ port, requests, url: (path, host = 'www.example.test') => `http://${host}:${port}${path}`, close: () => server.close() });
+      ok({ port, requests, release, url: (path, host = 'www.example.test') => `http://${host}:${port}${path}`, close: () => (release(), server.close()) });
     }),
   );
 }
@@ -136,7 +155,12 @@ export class Env {
     this.pageErrors.length = 0;
     await this.evalSw(async () => {
       const anchor = await chrome.tabs.create({ url: 'about:blank', active: true });
-      for (const t of await chrome.tabs.query({})) if (t.id !== anchor.id) await chrome.tabs.remove(t.id).catch(() => {});
+      for (const t of await chrome.tabs.query({})) {
+        if (t.id === anchor.id) continue;
+        // Helium reopens a pinned tab that's closed (its history entry then comes back too).
+        if (t.pinned) await chrome.tabs.update(t.id, { pinned: false }).catch(() => {});
+        await chrome.tabs.remove(t.id).catch(() => {});
+      }
       for (const w of await chrome.windows.getAll()) if (w.id !== anchor.windowId) await chrome.windows.remove(w.id).catch(() => {});
       for (const root of await chrome.bookmarks.getTree()) {
         for (const folder of root.children ?? []) for (const b of folder.children ?? []) await chrome.bookmarks.removeTree(b.id).catch(() => {});

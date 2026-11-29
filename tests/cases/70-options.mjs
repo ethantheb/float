@@ -80,6 +80,27 @@ req('R703', 'Esc goes up one level at a time (editor, submenu, options, palette,
   await t.waitFor(async () => !(await ov.isOpen()), { what: 'closed' });
 });
 
+req('R711', "In options mode, Enter pressed right after Esc leaves a submenu acts on that submenu's reselected row, not the top row.", async (t) => {
+  const v = await optionsPage(t);
+  const shortcuts = () => tabsAt(t, 'chrome://extensions/shortcuts');
+  await selectRow(v, 'Edit colors');
+  await v.press('Enter');
+  await t.waitFor(async () => (await v.chip()) === 'Colors', { what: 'colors submenu' });
+  await v.waitRows((r) => r[0]?.title === 'Background', 'colors');
+
+  // Esc and Enter in the same task, so the options rows (with Edit colors reselected) can't have arrived yet.
+  await v.eval((root) => {
+    const input = root.querySelector('.input');
+    for (const key of ['Escape', 'Enter']) input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+  t.equal(await v.chip(), 'Float options', 'Esc left the submenu');
+  // The Enter re-enters Colors; on the top row (Shortcut) it would open the shortcut settings instead.
+  await t.waitFor(async () => (await v.chip()) === 'Colors', { what: 'back in Colors' });
+  await v.waitRows((r) => r[0]?.title === 'Background', 'colors again');
+  await flush(v);
+  t.equal(await shortcuts(), 0, 'the shortcut settings did not open');
+});
+
 req('R704', 'In options mode, Enter flips a toggle, Enter steps a choice forward and Shift+Enter back, and a text setting opens an editor where Enter saves and Esc cancels.', async (t) => {
   const v = await optionsPage(t);
   await watch(t);

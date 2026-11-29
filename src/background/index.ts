@@ -75,19 +75,22 @@ async function showPalette(tab?: chrome.tabs.Tab, editUrl = false, scope?: Scope
   }
 
   const toggle: Message = { type: 'toggle', results, zoom, edit, scope };
+  /** Whether the overlay opened (or closed) as asked: false when the page kept focus from it. */
+  let shown = false;
   try {
-    const sent = chrome.tabs.sendMessage(tabId, toggle, { frameId: 0 });
+    const sent = chrome.tabs.sendMessage<Message, boolean>(tabId, toggle, { frameId: 0 });
     if (!ownPage) catchUp();
-    await sent;
+    shown = await sent;
   } catch {
     // No content script yet (tab loaded before install/reload): inject and retry.
     try {
       await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'], injectImmediately: true });
-      await chrome.tabs.sendMessage(tabId, toggle, { frameId: 0 });
+      shown = await chrome.tabs.sendMessage<Message, boolean>(tabId, toggle, { frameId: 0 });
     } catch {
-      await openFallback(tab, asked);
+      // Can't run here.
     }
   }
+  if (!shown) await openFallback(tab, asked);
 }
 
 /** `asked`: passed to the built-in palette page (not to a custom fallback URL). */

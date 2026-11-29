@@ -30,6 +30,9 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R116 | The overlay is the same size at any page zoom. | manual |
 | R117 | Favicons appear in overlay rows on pages that block extension URLs, such as YouTube. | manual |
 | R118 | The real browser keys (Ctrl-T and any bound scope or edit-URL shortcut) open the palette. | manual |
+| R119 | On a page with an open modal dialog, the overlay opens above it and takes the typing; Esc closes the overlay and leaves the dialog open. | auto |
+| R120 | The overlay opened while the page is still loading stays open and focused once the page finishes loading. | auto |
+| R121 | Closing the overlay opened above a modal dialog leaves no Float element inside the dialog. | auto |
 
 ## Palette page and new tab (R2xx)
 
@@ -131,6 +134,7 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R708 | A setting changed in options mode is saved to `chrome.storage.sync` and shows its new value after the palette is closed and reopened. | auto |
 | R709 | The Startup page row opens the browser's on-startup settings in a new tab. | auto |
 | R710 | The Startup page row copies Float's address to the clipboard first. | manual |
+| R711 | In options mode, Enter pressed right after Esc leaves a submenu acts on that submenu's reselected row, not the top row. | auto |
 
 ## Appearance (R8xx)
 
@@ -151,6 +155,7 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R906 | The edit-URL command on one of Float's own pages refocuses that palette in normal mode and opens no tab. | auto |
 | R907 | In incognito, the fallback opens the browser's new tab page, or a website Fallback URL. | manual |
 | R908 | On the fallback page opened by the edit-URL command on a browser page, Enter changes that browser page's tab, switches to it, and closes the fallback page. | auto |
+| R909 | When a page takes focus back from the overlay (a focus trap), the open-palette command opens the fallback page instead and leaves no overlay open. | auto |
 
 ## Constraints (Cxx)
 

@@ -48,10 +48,11 @@ Vanilla TypeScript, bundled with esbuild, no runtime dependencies. Add libraries
 ### Rules learned the hard way
 
 - **The content script runs in every tab.**
-  - Keep it tiny: currently ~17.1 KB, budget 20 KB. The budget is deliberate pressure to keep code minimal, not a measured limit (a few KB of parse and memory per tab is negligible); what keeps Float instant is the rules below. Don't raise it casually. The build minifies `palette.css`, which ships inside it.
+  - Keep it tiny: currently ~17.7 KB, budget 20 KB. The budget is deliberate pressure to keep code minimal, not a measured limit (a few KB of parse and memory per tab is negligible); what keeps Float instant is the rules below. Don't raise it casually. The build minifies `palette.css`, which ships inside it.
   - When a palette feature no longer fits, split options mode out of `content.js` and inject it on demand (`chrome.scripting`) instead of raising the budget.
   - No work until idle or opened. It builds the palette on idle, then lays it out once unpainted on a later idle (`warm`), so the first open skips font setup.
   - No caches.
+  - Two copies can meet in a page: one injected on demand (the page hadn't finished loading, or predates the extension) and the declared one, or copies from before and after an extension reload. Each announces itself with a `float:takeover` event; a copy still connected to the extension cancels it and keeps the page.
 - **Never load extension URLs from page context.** Some sites (e.g. YouTube) block them. Favicons are fetched and decoded by the service worker, sent as base64 RGBA, and drawn synchronously with `putImageData` (decoding in the page is async and slow the first time).
 - **No `innerHTML` in shared UI** (Trusted Types). Use constructed stylesheets (page CSP), and stop the overlay's events from reaching the page.
 - **Don't add service worker listeners that fire on routine browsing** (`history.onVisited`, `tabs.onUpdated`, …). They wake the worker on every navigation. Catch up lazily when the palette opens instead.

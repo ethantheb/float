@@ -129,3 +129,18 @@ req('R908', "On the fallback page opened by the edit-URL command on a browser pa
   await t.waitFor(async () => (await urlOf(pageId)) === null, { what: 'the fallback page to close' });
   t.ok(await t.evalSw((id) => chrome.tabs.get(id).then((x) => x.active), browser.id), 'the edited tab is active');
 });
+
+req('R909', 'When a page takes focus back from the overlay (a focus trap), the open-palette command opens the fallback page instead and leaves no overlay open.', async (t) => {
+  // Control: on a page that lets the overlay keep focus, the command opens no tab.
+  const plain = await t.open(t.server.url('/p/Home'));
+  const plainOv = await t.overlay(plain.page);
+  const n = await tabCount(t);
+  await t.command('open-palette', plain.tabId);
+  await t.waitFor(() => plainOv.isOpen(), { what: 'overlay open' });
+  t.equal(await tabCount(t), n, 'no tab opened on a plain page');
+
+  const { page, tabId } = await t.open(t.server.url('/trap'));
+  const ov = await t.overlay(page);
+  t.equal(await newTabFrom(t, 'open-palette', tabId), `${t.EXT}/palette.html?fallback`);
+  t.equal(await ov.isOpen(), false, 'no overlay left open on the page');
+});

@@ -46,9 +46,10 @@ req('R202', 'With the new tab setting on Browser default or Custom URL, a new ta
   // Control: with the default setting a new tab does become Float's page.
   await syncNewTabCache(t);
   await newTab(t);
-  await t.waitFor(async () => (await tabsWhere(t, isFloat)).length > 0, { what: 'default new tab becomes Float' });
+  // Wait for the swap to finish: a Float tab still loading has no `url` yet, and would outlive the cleanup.
+  await t.waitFor(async () => (await tabsWhere(t, (x) => x.url === `${t.EXT}/palette.html?tab`)).length > 0, { what: 'default new tab becomes Float' });
   await t.evalSw(async () => {
-    for (const x of await chrome.tabs.query({})) if (x.url?.includes('palette.html')) await chrome.tabs.remove(x.id);
+    for (const x of await chrome.tabs.query({})) if ((x.url || x.pendingUrl || '').includes('palette.html')) await chrome.tabs.remove(x.id);
   });
 
   // Custom URL: the tab navigates to the URL.
@@ -58,7 +59,7 @@ req('R202', 'With the new tab setting on Browser default or Custom URL, a new ta
   await t.waitFor(async () => (await tabsWhere(t, (x) => (x.url || x.pendingUrl) === target)).length > 0, { what: 'custom URL tab' });
   t.equal((await tabsWhere(t, isFloat)).length, 0, 'no Float tab for a custom URL');
   await t.evalSw(async () => {
-    for (const x of await chrome.tabs.query({})) if (x.url?.endsWith('/p/Elsewhere')) await chrome.tabs.remove(x.id);
+    for (const x of await chrome.tabs.query({})) if ((x.url || x.pendingUrl || '').endsWith('/p/Elsewhere')) await chrome.tabs.remove(x.id);
   });
 
   // Browser default: the tab is sent to the browser's own new tab page.

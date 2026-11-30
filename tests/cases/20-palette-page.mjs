@@ -1,5 +1,5 @@
 import { req } from '../lib/registry.mjs';
-import { View } from '../lib/harness.mjs';
+import { View, checkKeepsSize } from '../lib/harness.mjs';
 
 const tabsWhere = async (t, fn) => (await t.evalSw(() => chrome.tabs.query({}))).filter(fn);
 
@@ -215,4 +215,12 @@ req('R209', 'Installing Float opens `options.html?welcome`, which shows the welc
     panel: root.querySelector('.panel').getBoundingClientRect().top,
   }));
   t.ok(box <= panel, `welcome box (bottom ${box}) is above the palette (top ${panel})`);
+});
+
+req('R211', 'The palette page keeps its size when its window moves to a display with another scale.', async (t) => {
+  const view = await t.palettePage('fallback');
+  const tabId = await view.page.evaluate(async () => (await chrome.tabs.getCurrent()).id);
+  await checkKeepsSize(t, view, tabId);
+  // Back at 100% (the check resets the zoom), so later palette pages don't start from 150%.
+  await t.waitFor(() => view.page.evaluate(() => localStorage.getItem('float-zoom') === '1'), { what: 'the cached zoom back at 1' });
 });

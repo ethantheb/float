@@ -1,12 +1,12 @@
 import { toUrl } from '../background/url';
 import { SCOPES, type Message, type ScopeKey } from '../shared/messages';
 import { DEFAULTS, SETTINGS_CACHE, applyAppearance, loadSettings, onSettingsChanged, type Settings } from '../shared/settings';
-import { createHost, unzoom } from '../ui/host';
+import { createHost, sizer } from '../ui/host';
 import { Palette } from '../ui/palette';
 import { showWelcome } from './welcome';
 
-/** localStorage key for `devicePixelRatio` at 100% zoom. */
-const SCREEN_DPR = 'float-screen-dpr';
+/** localStorage key for the page's zoom (shared by Float's pages, unlike the display's scale). */
+const ZOOM = 'float-zoom';
 
 /** The browser's own new tab page; `chrome://newtab` loads this one. */
 const BROWSER_NEW_TAB = 'chrome://new-tab-page/';
@@ -80,10 +80,15 @@ function mount(): void {
   });
   document.body.append(host);
 
-  // Cached so the first frame is the right size; corrected by the tab's zoom below.
-  let screenDpr = Number(localStorage.getItem(SCREEN_DPR)) || devicePixelRatio;
-  unzoom(host, screenDpr);
-  addEventListener('resize', () => unzoom(host, screenDpr));
+  let tabId: number | undefined;
+  const sizing = sizer(host, async () => {
+    if (tabId == null) return 0;
+    const zoom = await chrome.tabs.getZoom(tabId);
+    localStorage.setItem(ZOOM, String(zoom));
+    return zoom;
+  });
+  // The cached zoom makes the first frame the right size; the tab's zoom confirms it once known.
+  sizing.start(Number(localStorage.getItem(ZOOM)) || 1);
 
   function apply(s: Settings): void {
     applyAppearance(host, s);
@@ -113,14 +118,13 @@ function mount(): void {
   }
 
   // The shortcut pressed while this page is active refocuses it instead of opening another tab.
-  let tabId: number | undefined;
-  void chrome.tabs.getCurrent().then(async (t) => {
-    tabId = t?.id;
-    if (tabId == null) return;
-    screenDpr = devicePixelRatio / (await chrome.tabs.getZoom(tabId));
-    localStorage.setItem(SCREEN_DPR, String(screenDpr));
-    unzoom(host, screenDpr);
-  });
+  void chrome.tabs
+    .getCurrent()
+    .then((t) => {
+      tabId = t?.id;
+      sizing.measure();
+    })
+    .catch(() => {});
   chrome.runtime.onMessage.addListener((msg: Message, _sender, sendResponse) => {
     if (msg.type !== 'focus' || msg.tabId !== tabId) return;
     palette.open(msg.results, undefined, msg.scope);

@@ -68,6 +68,7 @@ export type Message =
   | { type: 'open'; result: Result; where: Where; tabId?: number } // palette -> SW; `tabId`: the tab the fallback page edits
   | { type: 'set'; key: string; step?: number; value?: string } // palette -> SW, answered once saved
   | { type: 'close' } // palette page -> SW, answered with whether the tab was closed
+  | { type: 'zoom' } // content script -> SW, answered with the sender tab's browser zoom factor
   // SW -> content script / palette page (answered with true). Carry the empty-query
   // results so the palette is complete in its first visible frame.
   // `edit`: the page's URL, to edit; Enter then changes the page.

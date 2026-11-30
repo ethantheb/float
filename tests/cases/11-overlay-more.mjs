@@ -1,4 +1,5 @@
 import { req } from '../lib/registry.mjs';
+import { checkKeepsSize } from '../lib/harness.mjs';
 
 // ---- helpers ----
 
@@ -404,4 +405,11 @@ req('R121', 'Closing the overlay opened above a modal dialog leaves no Float ele
   await closed(t, ov);
   t.equal(await inDialog(), false, 'closed, it is no longer inside the dialog');
   t.ok(await page.evaluate(() => document.querySelector('dialog').matches(':modal')), 'the dialog is still open');
+});
+
+req('R122', 'The open overlay keeps its size when its window moves to a display with another scale.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/p/Home'));
+  const ov = await openOverlay(t, page, tabId);
+  await checkKeepsSize(t, ov, tabId);
+  t.ok(await ov.isOpen(), 'the overlay stayed open throughout');
 });

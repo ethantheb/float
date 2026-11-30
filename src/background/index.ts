@@ -140,6 +140,12 @@ chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
     closePalettePage(sender.tab).then(sendResponse, () => sendResponse(false));
     return true;
   }
+  if (msg.type === 'zoom') {
+    // The overlay can't read its tab's zoom itself. 0: unknown.
+    const id = sender.tab?.id;
+    (id == null ? Promise.resolve(0) : chrome.tabs.getZoom(id)).then(sendResponse, () => sendResponse(0));
+    return true;
+  }
   if (msg.type === 'open') {
     void open(msg.result, msg.where, sender, msg.tabId);
     sendResponse(true);

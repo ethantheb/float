@@ -33,6 +33,7 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R119 | On a page with an open modal dialog, the overlay opens above it and takes the typing; Esc closes the overlay and leaves the dialog open. | auto |
 | R120 | The overlay opened while the page is still loading stays open and focused once the page finishes loading. | auto |
 | R121 | Closing the overlay opened above a modal dialog leaves no Float element inside the dialog. | auto |
+| R122 | The open overlay keeps its size when its window moves to a display with another scale. | auto |
 
 ## Palette page and new tab (R2xx)
 
@@ -48,6 +49,7 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R208 | `options.html` opens straight into options mode. | auto |
 | R209 | Installing Float opens `options.html?welcome`, which shows the welcome box above the options palette. | auto |
 | R210 | The palette page fades in when its results arrive late, and is already visible when they arrive first. | manual |
+| R211 | The palette page keeps its size when its window moves to a display with another scale. | auto |
 
 ## Search (R3xx)
 

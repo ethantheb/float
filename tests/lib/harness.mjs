@@ -13,6 +13,81 @@ export const EXT_ID = 'ielgjbnkjikemadobenfanpmchjjokff';
 export const EXT = `chrome-extension://${EXT_ID}`;
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** One CDP session per page: its device metrics override lasts until the tab closes. */
+const displays = new WeakMap();
+
+/**
+ * Puts `page` on a display with scale `dpr`, its viewport `width` x 700 CSS px. A new size fires
+ * `resize`; the scale alone fires nothing (not even the resolution media query a real move fires).
+ */
+export async function setDisplay(page, dpr, width) {
+  if (!displays.has(page)) displays.set(page, await page.createCDPSession());
+  await displays.get(page).send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: dpr, mobile: false });
+}
+
+/**
+ * Checks that the palette in `view` (tab `tabId`, showing) keeps its size across display moves
+ * and that a zoom is undone, measuring the panel as drawn. Viewports stay over 752px wide, so the
+ * panel is at its full width throughout.
+ */
+export async function checkKeepsSize(t, view, tabId) {
+  const { page } = view;
+  const width = () => view.eval((root) => root.querySelector('.panel').getBoundingClientRect().width);
+  const resizes = () => page.evaluate(() => window.resizes);
+  /** Sets the display, and waits for the resize it causes. */
+  const resize = async (dpr, w, what) => {
+    const n = await resizes();
+    await setDisplay(page, dpr, w);
+    await t.waitFor(async () => (await resizes()) > n, { what });
+  };
+  // Per-tab, so the zoom set below isn't kept for the site (or for Float's own pages).
+  await t.evalSw((id) => chrome.tabs.setZoomSettings(id, { mode: 'automatic', scope: 'per-tab' }), tabId);
+  await page.evaluate(() => {
+    window.resizes = 0;
+    addEventListener('resize', () => resizes++);
+    // Every zoom Float sets on its host, so a wrong size that lasts a moment counts too.
+    const host = document.querySelector('float-root');
+    const zoomIn = (style) => Number(/--float-zoom:\s*([^;]+)/.exec(style ?? '')?.[1] ?? NaN);
+    window.zooms = [zoomIn(host.getAttribute('style'))];
+    new MutationObserver((records) => {
+      for (const r of records) zooms.push(zoomIn(r.oldValue));
+      zooms.push(zoomIn(host.getAttribute('style')));
+    }).observe(host, { attributeFilter: ['style'], attributeOldValue: true });
+  });
+  /** The panel's width at 100% zoom. */
+  let drawn = 0;
+  const keeps = async (zoom, what) => {
+    const right = async () => Math.abs((await width()) * zoom - drawn) < 1;
+    await t.waitFor(right, { what });
+    t.ok(await right(), what);
+  };
+
+  try {
+    await resize(1, 900, 'a resize at scale 1');
+    drawn = await width();
+    t.ok(drawn > 0, `the panel is ${drawn}px wide at 100% zoom`);
+
+    // The move: the scale doubles without a resize, then the window is resized on the new display.
+    await setDisplay(page, 2, 900);
+    await t.waitFor(() => page.evaluate(() => devicePixelRatio === 2), { what: 'the display scale to change' });
+    await resize(2, 800, 'the resize on the new display');
+    await keeps(1, 'same size after the move and a resize');
+
+    // Moving back, with a resize at once.
+    await resize(1, 900, 'the move back');
+    await keeps(1, 'same size after moving back');
+
+    // The opposite: a zoom makes the panel smaller in page pixels (undoing it).
+    await t.evalSw((id) => chrome.tabs.setZoom(id, 1.5), tabId);
+    await keeps(1.5, 'the zoom is undone');
+
+    const zooms = await page.evaluate(() => window.zooms);
+    t.deepEqual(zooms.filter((z) => Math.abs(z - 1) > 0.001 && Math.abs(z - 1 / 1.5) > 0.001), [], `never another size, even briefly (saw ${zooms.join(', ')})`);
+  } finally {
+    await t.evalSw((id) => chrome.tabs.setZoom(id, 1), tabId).catch(() => {});
+  }
+}
+
 function browserPath() {
   const p = process.env.FLOAT_TEST_BROWSER || join(process.env.LOCALAPPDATA || '', 'imput/Helium/Application/chrome.exe');
   if (!existsSync(p)) throw new Error(`Browser not found at ${p}. Set FLOAT_TEST_BROWSER to a Chromium that loads unpacked extensions.`);

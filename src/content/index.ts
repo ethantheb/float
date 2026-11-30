@@ -1,6 +1,6 @@
 import type { Message } from '../shared/messages';
 import { applyAppearance, loadSettings, onSettingsChanged } from '../shared/settings';
-import { createHost, unzoom } from '../ui/host';
+import { createHost, type Sizer, sizer } from '../ui/host';
 import { Palette } from '../ui/palette';
 
 /**
@@ -25,8 +25,8 @@ let host: HTMLElement | undefined;
 let palette: Palette | undefined;
 let previousFocus: HTMLElement | null = null;
 let open = false;
-/** `devicePixelRatio` at 100% zoom, from the zoom sent at open. */
-let screenDpr = 1;
+/** Keeps the palette one size while open, whatever the zoom and display scale. */
+let sizing: Sizer | undefined;
 /** Live, so finding an open modal dialog doesn't scan the page. */
 const dialogs = document.getElementsByTagName('dialog');
 
@@ -47,6 +47,8 @@ function build(): void {
   backdrop.addEventListener('mousedown', () => hide(false));
   created.root.append(backdrop);
   palette = new Palette(created.root, { page: false, onClose: hide });
+  // A page can't read its tab's zoom; the worker can. (Async, so an orphaned copy's throw becomes a rejection.)
+  sizing = sizer(host, async () => chrome.runtime.sendMessage<Message, number>({ type: 'zoom' }));
   for (const type of ISOLATED) host.addEventListener(type, stop);
   document.documentElement.append(host);
   void loadSettings().then((s) => host && applyAppearance(host, s));
@@ -66,8 +68,7 @@ function show({ results, zoom, edit, scope }: Toggle): boolean {
   const wasOpen = open;
   if (!wasOpen) previousFocus = deepActiveElement();
   open = true;
-  screenDpr = devicePixelRatio / zoom;
-  unzoom(host!, screenDpr);
+  sizing!.start(zoom);
   // One task: results render and the panel shows in the same frame.
   if (!wasOpen) host!.showPopover();
   palette!.open(results, edit, scope);
@@ -81,6 +82,7 @@ function hide(restoreFocus: boolean): void {
   // Hiding blurs the input, which re-enters here.
   if (!open) return;
   open = false;
+  sizing!.stop();
   // The page may have removed the host (or the dialog holding it), which hides it.
   if (host!.matches(':popover-open')) host!.hidePopover();
   // Leave the dialog `place()` put it in: page code owns that subtree.
@@ -104,6 +106,7 @@ function onTakeover(e: Event): void {
   // Still connected (e.g. injected before the declared copy ran, maybe already open): keep the page.
   if (chrome.runtime?.id) return e.preventDefault();
   document.removeEventListener(TAKEOVER, onTakeover);
+  sizing?.stop();
   host?.remove();
   host = undefined;
   open = false;
@@ -125,8 +128,6 @@ function warm(): void {
 function start(): void {
   chrome.runtime.onMessage.addListener(onMessage);
   document.addEventListener(TAKEOVER, onTakeover);
-  // Zooming while open resizes the viewport.
-  addEventListener('resize', () => open && unzoom(host!, screenDpr));
   onSettingsChanged(() => void loadSettings().then((s) => host && applyAppearance(host, s)));
   // Build the hidden palette while the page is idle so opening is just a visibility toggle,
   // then warm it up only when the page is idle again (no timeout: an open does this anyway).

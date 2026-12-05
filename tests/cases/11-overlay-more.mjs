@@ -130,6 +130,33 @@ req('R107', "Keys typed in the overlay don't reach the page's own bubbling key l
   t.deepEqual(await page.evaluate(() => window.bubbled), [], 'page saw no keys');
 });
 
+req('R123', 'Keyboard extensions that skip editable elements let the user type in the overlay and resume their shortcuts when it closes.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/p/Home'));
+  await page.evaluate(() => {
+    window.shortcuts = [];
+    // Like Vimium, a capture listener can consume shortcuts before input handlers run.
+    addEventListener('keydown', (event) => {
+      if (event.key !== 'f' || document.activeElement?.isContentEditable) return;
+      window.shortcuts.push(event.key);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  });
+  await page.keyboard.press('f');
+  t.deepEqual(await page.evaluate(() => window.shortcuts), ['f']);
+
+  const ov = await openOverlay(t, page, tabId);
+  await ov.press('f');
+  t.equal(await ov.value(), 'f');
+  t.deepEqual(await page.evaluate(() => window.shortcuts), ['f']);
+
+  await ov.press('Escape');
+  await closed(t, ov);
+  await page.keyboard.press('f');
+  t.deepEqual(await page.evaluate(() => window.shortcuts), ['f', 'f']);
+  t.equal(await page.evaluate(() => document.querySelector('float-root').isContentEditable), false);
+});
+
 req('R108', 'In the overlay, Enter opens a non-tab row in a new tab, and Shift+Enter opens it in the current tab.', async (t) => {
   const target = t.server.url('/p/Marked', 'bm.example.test');
   await bookmark(t, 'Marked', target);

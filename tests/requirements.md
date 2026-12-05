@@ -34,6 +34,7 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R120 | The overlay opened while the page is still loading stays open and focused once the page finishes loading. | auto |
 | R121 | Closing the overlay opened above a modal dialog leaves no Float element inside the dialog. | auto |
 | R122 | The open overlay keeps its size when its window moves to a display with another scale. | auto |
+| R123 | Keyboard extensions that skip editable elements let the user type in the overlay and resume their shortcuts when it closes. | auto |
 
 ## Palette page and new tab (R2xx)
 

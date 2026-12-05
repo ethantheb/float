@@ -1,4 +1,5 @@
 import { req } from '../lib/registry.mjs';
+import { enterOptions, selectRow } from '../lib/helpers.mjs';
 
 const DARK = 'rgb(28, 28, 28)';
 const LIGHT = 'rgb(251, 251, 251)';
@@ -47,4 +48,31 @@ req('R802', 'A color override applies to an already-open palette without a reloa
   await t.settings({ colors: { bg: color } });
   await waitColor(t, ov, color);
   t.ok(await ov.isOpen(), 'still open');
+});
+
+req('R803', 'Blur webpage is off by default. Turning it on blurs the page behind the open overlay, and turning it off clears the blur.', async (t) => {
+  const open = async (title) => {
+    const { page, tabId } = await t.open(t.server.url(`/p/${title}`));
+    const overlay = await t.overlay(page);
+    await t.command('open-palette', tabId);
+    await t.waitFor(() => overlay.isOpen(), { what: 'overlay open' });
+    return overlay;
+  };
+  const toggleBlur = async (overlay) => {
+    await enterOptions(overlay);
+    await selectRow(overlay, 'Blur webpage');
+    await overlay.press('Enter');
+  };
+  const blur = (overlay) => overlay.eval((root) => getComputedStyle(root.querySelector('.backdrop')).backdropFilter);
+
+  const first = await open('Home');
+  t.equal(await blur(first), 'none');
+  await toggleBlur(first);
+  await t.waitFor(async () => (await blur(first)) === 'blur(6px)', { what: 'webpage blur enabled' });
+
+  const fresh = await open('Fresh');
+  await t.waitFor(async () => (await blur(fresh)) === 'blur(6px)', { what: 'saved blur on a fresh page' });
+  await toggleBlur(fresh);
+  await t.waitFor(async () => (await blur(fresh)) === 'none', { what: 'webpage blur disabled' });
+  t.ok(await fresh.isOpen(), 'the setting applies without closing the overlay');
 });

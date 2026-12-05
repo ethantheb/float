@@ -46,7 +46,7 @@ function build(): void {
   backdrop.className = 'backdrop';
   backdrop.addEventListener('mousedown', () => hide(false));
   created.root.append(backdrop);
-  palette = new Palette(created.root, { page: false, onClose: hide });
+  palette = new Palette(created.root, { page: false, onClose: (restoreFocus, to) => (restoreFocus ? hide(true) : blurred(to)) });
   // A page can't read its tab's zoom; the worker can. (Async, so an orphaned copy's throw becomes a rejection.)
   sizing = sizer(host, async () => chrome.runtime.sendMessage<Message, number>({ type: 'zoom' }));
   for (const type of ISOLATED) host.addEventListener(type, stop);
@@ -73,9 +73,28 @@ function show({ results, zoom, edit, scope }: Toggle): boolean {
   if (!wasOpen) host!.showPopover();
   palette!.open(results, edit, scope);
   // A focus trap takes focus straight back (the blur already closed it); an inert page never gives it.
-  if (palette!.focused) return true;
+  if (palette!.focused) {
+    // Keyboard extensions like Vimium see only the focused host, not the input in our closed root:
+    // an editable host makes them pass keys through. Set after focusing, or Vimium's "Don't let
+    // pages steal the focus" setting takes the focus right back.
+    host!.contentEditable = 'plaintext-only';
+    return true;
+  }
   hide(false);
   return false;
+}
+
+/** The input lost focus, to `to`. */
+function blurred(to?: EventTarget | null): void {
+  // Vimium handles Esc in an editable element by blurring it, and the page never sees the key.
+  // Focus going nowhere while the window keeps it is that (or a page script's blur): act as Esc.
+  if (open && !to && document.hasFocus()) {
+    palette!.escape();
+    if (!open) return; // Esc at the top level closes.
+    palette!.focus();
+    if (palette!.focused) return;
+  }
+  hide(false);
 }
 
 function hide(restoreFocus: boolean): void {
@@ -85,6 +104,7 @@ function hide(restoreFocus: boolean): void {
   sizing!.stop();
   // The page may have removed the host (or the dialog holding it), which hides it.
   if (host!.matches(':popover-open')) host!.hidePopover();
+  host!.removeAttribute('contenteditable');
   // Leave the dialog `place()` put it in: page code owns that subtree.
   if (host!.parentNode !== document.documentElement) document.documentElement.append(host!);
   palette!.reset();

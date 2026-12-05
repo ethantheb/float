@@ -130,6 +130,99 @@ req('R107', "Keys typed in the overlay don't reach the page's own bubbling key l
   t.deepEqual(await page.evaluate(() => window.bubbled), [], 'page saw no keys');
 });
 
+req('R123', 'Keyboard extensions that skip editable elements let the user type in the overlay and resume their shortcuts when it closes.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/p/Home'));
+  await page.evaluate(() => {
+    window.shortcuts = [];
+    // Like Vimium, a capture listener can consume shortcuts before input handlers run.
+    addEventListener('keydown', (event) => {
+      if (event.key !== 'f' || document.activeElement?.isContentEditable) return;
+      window.shortcuts.push(event.key);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  });
+  await page.keyboard.press('f');
+  t.deepEqual(await page.evaluate(() => window.shortcuts), ['f']);
+
+  const ov = await openOverlay(t, page, tabId);
+  await ov.press('f');
+  t.equal(await ov.value(), 'f');
+  t.deepEqual(await page.evaluate(() => window.shortcuts), ['f']);
+
+  await ov.press('Escape');
+  await closed(t, ov);
+  await page.keyboard.press('f');
+  t.deepEqual(await page.evaluate(() => window.shortcuts), ['f', 'f']);
+  t.equal(await page.evaluate(() => document.querySelector('float-root').isContentEditable), false);
+});
+
+req('R124', 'With a keyboard extension that blurs an editable element on Esc (like Vimium), Esc in the overlay still goes up one level, and closing returns focus to the page element that had it.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/keys'));
+  await page.evaluate(() => {
+    window.intercepted = [];
+    // Like Vimium: Esc in an editable element blurs it, and nothing else sees the key.
+    addEventListener('keydown', (event) => {
+      const a = document.activeElement;
+      if (event.key !== 'Escape' || !(a?.isContentEditable || a?.tagName === 'INPUT')) return;
+      window.intercepted.push(a.tagName);
+      a.blur();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  });
+  // Positive control: Esc in the page's own input blurs it.
+  await page.focus('#i');
+  await page.keyboard.press('Escape');
+  t.notEqual(await page.evaluate(() => document.activeElement.id), 'i', 'the extension blurred the input');
+
+  await page.focus('#i');
+  const ov = await openOverlay(t, page, tabId);
+  await t.command('search-tabs', tabId);
+  await t.waitFor(async () => (await ov.chip()) === 'Tabs');
+  await ov.press('Escape');
+  await t.waitFor(async () => (await ov.chip()) === null, { what: 'chip removed' });
+  t.ok(await ov.isOpen(), 'still open after Esc with a chip');
+  t.ok(await ov.focused(), 'input still has focus');
+
+  await ov.press('Escape');
+  await closed(t, ov);
+  t.equal(await page.evaluate(() => document.activeElement.id), 'i');
+  // Both of the overlay's Escs went to the extension, not to Float's own key handler.
+  t.deepEqual(await page.evaluate(() => window.intercepted), ['INPUT', 'FLOAT-ROOT', 'FLOAT-ROOT']);
+});
+
+req('R125', 'A keyboard extension that takes focus back from editable elements as the page loads (Vimium\'s "Don\'t let pages steal the focus on load") doesn\'t stop the overlay from opening.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/keys'));
+  await page.evaluate(() => {
+    addEventListener('focus', (event) => {
+      const el = event.target;
+      if (el instanceof HTMLElement && (el.isContentEditable || el.tagName === 'INPUT')) el.blur();
+    }, true);
+  });
+  // Positive control: the page's own input can't keep focus.
+  await page.focus('#i');
+  t.notEqual(await page.evaluate(() => document.activeElement.id), 'i', 'the extension took focus back');
+
+  const ov = await openOverlay(t, page, tabId);
+  t.ok(await ov.focused(), 'input has focus');
+  t.ok(await page.evaluate(() => document.activeElement.isContentEditable), 'the focused host is editable');
+  await ov.press('f');
+  t.equal(await ov.value(), 'f');
+});
+
+req('R126', 'When the page moves focus to one of its own elements while the overlay is open in a scope, the overlay closes and leaves focus there.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/keys'));
+  const ov = await openOverlay(t, page, tabId);
+  await t.command('search-tabs', tabId);
+  await t.waitFor(async () => (await ov.chip()) === 'Tabs');
+  t.ok(await ov.focused(), 'input has focus');
+
+  await page.evaluate(() => document.getElementById('i').focus());
+  await closed(t, ov);
+  t.equal(await page.evaluate(() => document.activeElement.id), 'i');
+});
+
 req('R108', 'In the overlay, Enter opens a non-tab row in a new tab, and Shift+Enter opens it in the current tab.', async (t) => {
   const target = t.server.url('/p/Marked', 'bm.example.test');
   await bookmark(t, 'Marked', target);

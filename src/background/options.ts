@@ -110,6 +110,12 @@ export async function optionRows(text: string, s: Settings, menu?: string): Prom
       value: nameOf(THEMES, s.theme),
       help: 'Light, dark, or follow the browser.',
     }),
+    row('Blur webpage', 'background backdrop appearance', {
+      key: 'blurWebpage',
+      control: 'toggle',
+      value: s.blurWebpage ? 'On' : 'Off',
+      help: 'Blur the webpage behind Float while the overlay is open.',
+    }),
     row('Edit colors', 'color colour appearance background text muted border selection accent', {
       key: 'colors',
       control: 'menu',
@@ -184,6 +190,7 @@ export async function optionRows(text: string, s: Settings, menu?: string): Prom
 export function applySetting(s: Settings, key: string, by = 1, value = ''): Settings {
   const next: Settings = { ...s, colors: { ...s.colors }, sources: { ...s.sources } };
   if (key === 'theme') next.theme = step(THEMES, s.theme, by);
+  else if (key === 'blurWebpage') next.blurWebpage = !s.blurWebpage;
   else if (key === 'newTab') next.newTab = step(NEW_TABS, s.newTab, by);
   else if (key === 'focusNewTab') next.focusNewTab = !s.focusNewTab;
   else if (key === 'bangs') next.bangs = !s.bangs;

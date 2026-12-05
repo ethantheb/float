@@ -144,6 +144,7 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | --- | --- | --- |
 | R801 | With Theme on Follow browser the palette follows the browser's light or dark mode; Light and Dark override it. | auto |
 | R802 | A color override applies to an already-open palette without a reload. | auto |
+| R803 | Blur webpage is off by default. Turning it on blurs the page behind the open overlay, and turning it off clears the blur. | auto |
 
 ## Fallback page (R9xx)
 

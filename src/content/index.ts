@@ -70,7 +70,12 @@ function show({ results, zoom, edit, scope }: Toggle): boolean {
   open = true;
   sizing!.start(zoom);
   // One task: results render and the panel shows in the same frame.
-  if (!wasOpen) host!.showPopover();
+  if (!wasOpen) {
+    // Vimium checks the focused host for editability because it cannot see the input inside
+    // our closed shadow root. Keep the host editable only while the palette owns focus.
+    host!.contentEditable = 'plaintext-only';
+    host!.showPopover();
+  }
   palette!.open(results, edit, scope);
   // A focus trap takes focus straight back (the blur already closed it); an inert page never gives it.
   if (palette!.focused) return true;
@@ -85,6 +90,7 @@ function hide(restoreFocus: boolean): void {
   sizing!.stop();
   // The page may have removed the host (or the dialog holding it), which hides it.
   if (host!.matches(':popover-open')) host!.hidePopover();
+  host!.removeAttribute('contenteditable');
   // Leave the dialog `place()` put it in: page code owns that subtree.
   if (host!.parentNode !== document.documentElement) document.documentElement.append(host!);
   palette!.reset();

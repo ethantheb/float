@@ -193,3 +193,82 @@ req('R806', 'With Animations on Follow system the selection highlight slides unl
   await motion('system');
   t.ok(await moved('ArrowUp'), 'Follow system again: slides');
 });
+
+req('R807', "In options mode, a row selected out of view scrolls into view smoothly, along with the highlight's slide, or at once with Animations off; new results start at the top at once.", async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/p/Home'));
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  const ov = await t.overlay(page);
+  await t.command('open-palette', tabId);
+  await t.waitFor(() => ov.isOpen(), { what: 'overlay open' });
+  await enterOptions(ov);
+  const scrollTop = () => ov.eval((root) => root.querySelector('.list').scrollTop);
+  /** Waits until the list stops scrolling. */
+  const settled = async () => {
+    let last;
+    await t.waitFor(async () => {
+      const now = await scrollTop();
+      const same = now === last;
+      last = now;
+      return same;
+    }, { what: 'scrolling done' });
+  };
+  /**
+   * Presses ↓ until the list scrolls. Returns the scroll position before, right after in the same
+   * task (a smooth scroll hasn't moved yet; an instant one has), and once done.
+   */
+  const scrollDown = async () => {
+    for (let i = 0; i < 20; i++) {
+      await settled();
+      const [before, sync] = await ov.eval((root) => {
+        const list = root.querySelector('.list');
+        const b = list.scrollTop;
+        root.querySelector('.input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        return [b, list.scrollTop];
+      });
+      await settled();
+      const after = await scrollTop();
+      if (after !== before) return { before, sync, after };
+    }
+    throw new Error('the list never scrolled');
+  };
+  const motion = async (value) => {
+    await t.settings({ motion: value });
+    await t.waitFor(() => ov.eval((root, v) => root.host.dataset.motion === v, value), { what: `Animations: ${value}` });
+  };
+
+  // Follow system (motion allowed): the scroll starts after the key, and goes on to show the row.
+  let s = await scrollDown();
+  t.ok(s.after > s.before, 'scrolled down');
+  t.equal(s.sync, s.before, 'smoothly: not yet moved in the key press');
+
+  // New results go back to the top at once, even with motion allowed (seen as they render).
+  await ov.eval((root) => {
+    const list = root.querySelector('.list');
+    window.atRender = null;
+    new MutationObserver((_, observer) => {
+      window.atRender ??= list.scrollTop;
+      observer.disconnect();
+    }).observe(list, { subtree: true, childList: true, characterData: true });
+  });
+  // A filter matching most options: results shorter than the list would snap it to the top anyway.
+  await ov.type('e');
+  const atRender = await t.waitFor(() => ov.eval(() => (window.atRender === null ? null : { at: window.atRender })), { what: 'new results' });
+  t.ok((await ov.rows()).length > 8, 'more results than fit');
+  t.equal(atRender.at, 0, 'at the top as the new results render');
+
+  // Off: at once. Then Follow system again: smoothly again.
+  const reopen = async () => {
+    for (let i = 0; i < 4 && (await ov.isOpen()); i++) await ov.press('Escape');
+    await t.waitFor(async () => !(await ov.isOpen()), { what: 'overlay closed' });
+    await t.command('open-palette', tabId);
+    await t.waitFor(() => ov.isOpen(), { what: 'overlay open' });
+    await enterOptions(ov);
+  };
+  await motion('off');
+  await reopen();
+  s = await scrollDown();
+  t.ok(s.sync > s.before, 'Off: at once, moved in the key press');
+  await motion('system');
+  s = await scrollDown();
+  t.equal(s.sync, s.before, 'Follow system again: smoothly');
+});

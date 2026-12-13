@@ -219,23 +219,31 @@
   flex: none;
 }
 
-/* Pinned tabs: a small pin over the favicon's corner. */
+/* Pinned tabs: a small tilted pin over the favicon's corner, cut out of it by a halo in the row's color. */
 .pin {
   display: none;
   position: absolute;
-  left: 21px;
-  top: 25px;
+  left: 20.5px;
+  top: 24.5px;
   width: 11px;
   height: 11px;
-  box-sizing: border-box;
-  padding: 1px;
-  border-radius: 50%;
-  background: var(--c-bg);
-  fill: var(--c-bg);
-  stroke: var(--c-fg);
-  stroke-width: 2.5;
+  transform: rotate(45deg);
+  fill: none;
+  stroke: color-mix(in srgb, var(--c-fg) 65%, var(--c-muted));
+  stroke-width: 2.3;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.halo {
+  stroke: var(--c-bg);
+  stroke-width: 6.5;
+}
+/* The second copy of the paths: the selection's tint over the panel's color, as on the row. */
+.halo path:nth-child(n + 3) {
+  stroke: none;
+}
+.row.selected .halo path:nth-child(n + 3) {
+  stroke: var(--c-selected);
 }
 .row.pinned .pin {
   display: block;

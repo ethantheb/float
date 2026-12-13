@@ -221,8 +221,10 @@ export class Palette {
       row.el.dataset.i = String(this.#rows.length);
       row.el.hidden = true;
       row.value.hidden = true;
-      // The pin sits over the favicon's corner; CSS shows it on `.pinned` rows.
-      row.el.append(row.favicon, row.search, row.gear, icon(ICONS.pin, 'pin'), el('span', 'text', row.title, row.sep, row.sub), row.badge, row.value);
+      // The pin sits over the favicon's corner, on a halo of the row's color (the panel's, then the
+      // selection's); CSS shows them on `.pinned` rows.
+      const halo = icon([...ICONS.pin, ...ICONS.pin], 'pin halo');
+      row.el.append(row.favicon, row.search, row.gear, halo, icon(ICONS.pin, 'pin'), el('span', 'text', row.title, row.sep, row.sub), row.badge, row.value);
       this.#list.append(row.el);
       this.#rows.push(row);
     }

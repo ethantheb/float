@@ -10,6 +10,37 @@ const waitColor = async (t, view, want) => {
   t.equal(await panelColor(view), want);
 };
 
+/** The overlay on a page with other tabs (rows to move between), with motion allowed, counting the highlight's slides. */
+async function rowsOverlay(t) {
+  for (const n of [1, 2, 3]) await t.open(t.server.url(`/p/Other${n}`), { active: false });
+  const { page, tabId } = await t.open(t.server.url('/p/Home'));
+  // This machine may be set to reduce motion (R805 is that case).
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
+  const ov = await t.overlay(page);
+  const open = async () => {
+    await t.command('open-palette', tabId);
+    await t.waitFor(() => ov.isOpen(), { what: 'overlay open' });
+    await ov.waitRows((r) => r.length >= 4, 'rows');
+  };
+  await open();
+  // Each slide starts a transition of the highlight's transform.
+  await ov.eval((root) => {
+    const hl = root.querySelector('.hl');
+    hl.slides = 0;
+    hl.addEventListener('transitionrun', () => hl.slides++);
+  });
+  return { page, ov, open };
+}
+const slides = (ov) => ov.eval((root) => root.querySelector('.hl').slides);
+/** The highlight covers the selected row (not somewhere on its way there). */
+const onSelected = (ov) =>
+  ov.eval((root) => {
+    const hl = root.querySelector('.hl').getBoundingClientRect();
+    const row = root.querySelector('.row.selected')?.getBoundingClientRect();
+    return !!row && Math.abs(hl.top - row.top) < 0.5 && Math.abs(hl.height - row.height) < 0.5;
+  });
+const selectedIndex = async (ov) => (await ov.rows()).findIndex((r) => r.selected);
+
 req('R801', 'With Theme on Follow browser the palette follows the browser\'s light or dark mode; Light and Dark override it.', async (t) => {
   const v = await t.palettePage();
   // Follow browser (the default).
@@ -75,4 +106,56 @@ req('R803', 'Blur webpage is off by default. Turning it on blurs the page behind
   await toggleBlur(fresh);
   await t.waitFor(async () => (await blur(fresh)) === 'none', { what: 'webpage blur disabled' });
   t.ok(await fresh.isOpen(), 'the setting applies without closing the overlay');
+});
+
+req('R804', 'The selection highlight slides to a row selected with the arrow keys or the mouse and ends on it, but is on the selected row without sliding when the palette opens or new results replace the rows.', async (t) => {
+  const { page, ov, open } = await rowsOverlay(t);
+  t.ok(await onSelected(ov), 'on the first row as it opens');
+
+  // The arrow keys.
+  await ov.press('ArrowDown');
+  await t.waitFor(async () => (await slides(ov)) === 1, { what: 'a slide' });
+  await t.waitFor(() => onSelected(ov), { what: 'highlight on the selected row' });
+  t.equal(await selectedIndex(ov), 1);
+
+  // The mouse.
+  const third = await ov.eval((root) => {
+    const r = root.querySelectorAll('.row:not([hidden])')[2].getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.move(third.x, third.y);
+  await t.waitFor(async () => (await slides(ov)) === 2, { what: 'a slide to the hovered row' });
+  await t.waitFor(() => onSelected(ov), { what: 'highlight on the hovered row' });
+  t.equal(await selectedIndex(ov), 2);
+
+  // New results select their first row: the highlight is there at once.
+  await ov.type('other');
+  await ov.waitRows((r) => r[0]?.selected && r.some((x) => x.title.startsWith('Other')), 'results for "other"');
+  t.ok(await onSelected(ov), 'on the first new row');
+  t.equal(await slides(ov), 2, 'no slide for new results');
+
+  // Reopening selects the first row: from the third, without a slide.
+  await ov.press('ArrowDown', 'ArrowDown');
+  await t.waitFor(async () => (await slides(ov)) === 4, { what: 'two more slides' });
+  await ov.press('Escape');
+  await t.waitFor(async () => !(await ov.isOpen()), { what: 'overlay closed' });
+  await open();
+  t.equal(await selectedIndex(ov), 0);
+  t.ok(await onSelected(ov), 'on the first row as it reopens');
+  t.equal(await slides(ov), 4, 'no slide as it reopened');
+});
+
+req('R805', 'With the system set to reduce motion, the selection highlight moves to the selected row without sliding.', async (t) => {
+  const { page, ov } = await rowsOverlay(t);
+  // Positive control: with motion allowed, it slides.
+  await ov.press('ArrowDown');
+  await t.waitFor(async () => (await slides(ov)) === 1, { what: 'a slide' });
+  await t.waitFor(() => onSelected(ov), { what: 'highlight on the selected row' });
+
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+  await ov.press('ArrowDown');
+  t.ok(await onSelected(ov), 'already on the next row');
+  await ov.press('ArrowUp');
+  t.ok(await onSelected(ov), 'already back on the previous row');
+  t.equal(await slides(ov), 1, 'no slides');
 });

@@ -117,6 +117,7 @@
 }
 
 .list {
+  position: relative;
   margin: 0 10px;
   padding: 8px 0;
   border-top: 1px solid var(--c-border);
@@ -166,8 +167,20 @@
   padding: 0 12px;
   border-radius: 7px;
 }
-.row.selected {
+/* The selection: one highlight under the rows (painted first), on row `--sel`. It slides when the
+   selection moves within the same rows, and jumps when the rows change. */
+.hl {
+  position: absolute;
+  inset: 8px 0 auto;
+  height: 48px;
+  border-radius: 7px;
   background: var(--c-selected);
+  transform: translateY(calc(var(--sel, 0) * 48px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slide > .hl {
+    transition: transform 100ms cubic-bezier(0.3, 0.7, 0.4, 1);
+  }
 }
 .row.disabled .text {
   color: var(--c-muted);

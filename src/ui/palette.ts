@@ -138,7 +138,8 @@ export class Palette {
     this.#input.spellcheck = false;
     this.#input.autocomplete = 'off';
 
-    const list = (this.#list = el('div', 'list'));
+    // One highlight under the rows, moved to the selected one, so it can slide there.
+    const list = (this.#list = el('div', 'list', el('div', 'hl')));
     this.#addRows(MAX_ROWS);
     this.#chip = el('span', 'chip');
     this.#chip.hidden = true;
@@ -444,7 +445,7 @@ export class Palette {
         this.#setBang(res.bang);
       }
       this.#show(id, res.results, keep);
-      if (select) this.#select(Math.max(0, res.results.findIndex((r) => r.setting?.key === select)));
+      if (select) this.#select(Math.max(0, res.results.findIndex((r) => r.setting?.key === select)), false);
       if (this.#pendingEnter !== null) {
         const alt = this.#pendingEnter;
         this.#pendingEnter = null;
@@ -507,7 +508,14 @@ export class Palette {
       row.el.classList.toggle('disabled', !!s?.disabled || note);
       row.el.classList.toggle('selected', i === this.#selected);
     });
+    this.#place(false);
     this.#updateFoot();
+  }
+
+  /** Puts the highlight on the selected row; `slide` animates it there (new rows just show it). */
+  #place(slide: boolean): void {
+    this.#list.classList.toggle('slide', slide);
+    this.#list.style.setProperty('--sel', String(this.#selected));
   }
 
   #updateFoot(): void {
@@ -524,10 +532,11 @@ export class Palette {
     row.ctx.putImageData(new ImageData(new Uint8ClampedArray(fromBase64(icon).buffer), ICON_PX, ICON_PX), 0, 0);
   }
 
-  #select(i: number): void {
+  #select(i: number, slide = true): void {
     this.#rows[this.#selected]?.el.classList.remove('selected');
     this.#selected = i;
     this.#rows[i]?.el.classList.add('selected');
+    this.#place(slide);
     if (this.#options) {
       this.#rows[i]?.el.scrollIntoView({ block: 'nearest' });
       this.#updateFoot();

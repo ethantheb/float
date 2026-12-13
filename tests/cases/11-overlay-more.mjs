@@ -1,5 +1,6 @@
 import { req } from '../lib/registry.mjs';
 import { checkKeepsSize } from '../lib/harness.mjs';
+import { enterOptions, selectRow } from '../lib/helpers.mjs';
 
 // ---- helpers ----
 
@@ -192,6 +193,66 @@ req('R124', 'With a keyboard extension that blurs an editable element on Esc (li
   t.deepEqual(await page.evaluate(() => window.intercepted), ['INPUT', 'FLOAT-ROOT', 'FLOAT-ROOT']);
 });
 
+req('R129', 'On a page that blurs the focused element on Esc but still lets the key through, Esc in the overlay goes up one level at a time.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/keys'));
+  await page.evaluate(() => {
+    window.blurred = [];
+    // Blurs on Esc, but doesn't stop the key (unlike Vimium), so the overlay sees it too.
+    addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      window.blurred.push(document.activeElement?.tagName);
+      document.activeElement?.blur();
+    }, true);
+  });
+  const ov = await openOverlay(t, page, tabId);
+  await t.command('search-tabs', tabId);
+  await t.waitFor(async () => (await ov.chip()) === 'Tabs');
+
+  await ov.press('Escape');
+  await t.waitFor(async () => (await ov.chip()) === null, { what: 'chip removed' });
+  // The overlay takes the focus back a task after the blur; by then it has also decided about the Esc.
+  await t.waitFor(() => ov.focused(), { what: 'input focused again' });
+  t.ok(await ov.isOpen(), 'one Esc left only the scope');
+  t.deepEqual(await page.evaluate(() => window.blurred), ['FLOAT-ROOT'], 'the page blurred the overlay');
+
+  await ov.press('Escape');
+  await closed(t, ov);
+});
+
+req('R130', 'With a keyboard extension that blurs an editable element on Esc (like Vimium), Esc while the color picker has focus leaves the color editor, and the overlay keeps the typing.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/keys'));
+  await page.evaluate(() => {
+    window.intercepted = [];
+    // Like Vimium: Esc in an editable element blurs it, and nothing else sees the key.
+    addEventListener('keydown', (event) => {
+      const a = document.activeElement;
+      if (event.key !== 'Escape' || !a?.isContentEditable) return;
+      window.intercepted.push(a.tagName);
+      a.blur();
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }, true);
+  });
+  const ov = await openOverlay(t, page, tabId);
+  await enterOptions(ov);
+  await selectRow(ov, 'Edit colors');
+  await ov.press('Enter');
+  await ov.waitRows((r) => r[0]?.title === 'Background', 'colors');
+  await ov.press('Enter');
+  await t.waitFor(async () => (await ov.chip()) === 'Background', { what: 'color editor' });
+  // Focus the picker as clicking its swatch does, without opening the browser's color dialog.
+  await ov.eval((root) => root.querySelector('.picker').focus());
+  t.ok(await ov.eval((root) => root.activeElement?.classList.contains('picker')), 'the picker has focus');
+
+  await ov.press('Escape');
+  await t.waitFor(async () => (await ov.chip()) === 'Colors', { what: 'left the color editor' });
+  await t.waitFor(() => ov.focused(), { what: 'input focused again' });
+  t.ok(await ov.isOpen(), 'still open');
+  t.deepEqual(await page.evaluate(() => window.intercepted), ['FLOAT-ROOT'], 'the extension took the Esc');
+  await ov.press('ArrowDown');
+  t.equal((await ov.rows()).find((r) => r.selected)?.title, 'Text', 'keys reach the overlay');
+});
+
 req('R125', 'A keyboard extension that takes focus back from editable elements as the page loads (Vimium\'s "Don\'t let pages steal the focus on load") doesn\'t stop the overlay from opening.', async (t) => {
   const { page, tabId } = await t.open(t.server.url('/keys'));
   await page.evaluate(() => {
@@ -221,6 +282,36 @@ req('R126', 'When the page moves focus to one of its own elements while the over
   await page.evaluate(() => document.getElementById('i').focus());
   await closed(t, ov);
   t.equal(await page.evaluate(() => document.activeElement.id), 'i');
+});
+
+req('R127', 'When the page moves focus into an embedded frame while the overlay is open, in a scope or not, the overlay closes and leaves focus in the frame.', async (t) => {
+  // Same-origin like rich text editors' frames, and cross-site like most embeds (chat, captcha, sign-in).
+  for (const [scope, host] of [[false, undefined], [true, undefined], [false, 'frames.test'], [true, 'frames.test']]) {
+    const label = `${host ? 'cross-site' : 'same-origin'}${scope ? ', in a scope' : ''}`;
+    const { page, tabId } = await t.open(t.server.url('/keys'));
+    const src = t.server.url('/keys?frame', host);
+    await page.evaluate((s) => {
+      const f = document.createElement('iframe');
+      f.src = s;
+      document.body.append(f);
+      return new Promise((r) => (f.onload = r));
+    }, src);
+    const frame = page.frames().find((f) => f.url() === src);
+    await page.focus('#i');
+    const ov = await openOverlay(t, page, tabId);
+    if (scope) {
+      await t.command('search-tabs', tabId);
+      await t.waitFor(async () => (await ov.chip()) === 'Tabs');
+    }
+    t.ok(await ov.focused(), `input has focus (${label})`);
+
+    // The frame focuses its own input (focusing the <iframe> element itself names it as the target).
+    await frame.evaluate(() => document.getElementById('i').focus());
+    await closed(t, ov);
+    t.equal(await page.evaluate(() => document.activeElement.tagName), 'IFRAME', `frame focused in the page (${label})`);
+    t.ok(await frame.evaluate(() => document.hasFocus()), `frame has focus (${label})`);
+    await page.close();
+  }
 });
 
 req('R108', 'In the overlay, Enter opens a non-tab row in a new tab, and Shift+Enter opens it in the current tab.', async (t) => {
@@ -505,4 +596,43 @@ req('R122', 'The open overlay keeps its size when its window moves to a display 
   const ov = await openOverlay(t, page, tabId);
   await checkKeepsSize(t, ov, tabId);
   t.ok(await ov.isOpen(), 'the overlay stayed open throughout');
+});
+
+req('R128', 'Closing the overlay with Esc shows a focus ring on the page element it returns focus to only if that element had one when the overlay opened.', async (t) => {
+  const { page, tabId } = await t.open(t.server.url('/p/Home'));
+  // A large focusable container, like GitHub's file pane: a click focuses it without a ring.
+  await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<div id=pane tabindex=0 style="height:200px">pane</div>'));
+  const state = () => page.evaluate(() => ({ id: document.activeElement.id, ring: document.activeElement.matches(':focus-visible') }));
+
+  // Positive control: focused from the keyboard, it has a ring, and gets it back.
+  await page.keyboard.press('Tab');
+  t.deepEqual(await state(), { id: 'pane', ring: true }, 'Tab focuses the pane with a ring');
+  let ov = await openOverlay(t, page, tabId);
+  await ov.press('Escape');
+  await closed(t, ov);
+  t.deepEqual(await state(), { id: 'pane', ring: true }, 'ring restored');
+
+  // Focused by a click, it has no ring, and Esc (a key press) doesn't add one.
+  await page.evaluate(() => document.activeElement.blur());
+  await page.mouse.click(50, 50);
+  t.deepEqual(await state(), { id: 'pane', ring: false }, 'a click focuses the pane without a ring');
+  ov = await openOverlay(t, page, tabId);
+  await ov.press('Escape');
+  await closed(t, ov);
+  t.deepEqual(await state(), { id: 'pane', ring: false }, 'no ring after Esc');
+
+  // Inside a closed shadow root (a web component), where the page sees only the host.
+  await page.evaluate(() => {
+    const host = document.createElement('div');
+    window.inner = host.attachShadow({ mode: 'closed', delegatesFocus: true }).appendChild(document.createElement('button'));
+    document.getElementById('pane').after(host);
+  });
+  const inner = () => page.evaluate(() => ({ focused: inner.getRootNode().activeElement === inner, ring: inner.matches(':focus-visible') }));
+  await page.mouse.click(50, 50);
+  await page.keyboard.press('Tab');
+  t.deepEqual(await inner(), { focused: true, ring: true }, 'Tab focuses the button in the closed root with a ring');
+  ov = await openOverlay(t, page, tabId);
+  await ov.press('Escape');
+  await closed(t, ov);
+  t.deepEqual(await inner(), { focused: true, ring: true }, 'its ring restored');
 });

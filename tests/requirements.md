@@ -38,6 +38,10 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R124 | With a keyboard extension that blurs an editable element on Esc (like Vimium), Esc in the overlay still goes up one level, and closing returns focus to the page element that had it. | auto |
 | R125 | A keyboard extension that takes focus back from editable elements as the page loads (Vimium's "Don't let pages steal the focus on load") doesn't stop the overlay from opening. | auto |
 | R126 | When the page moves focus to one of its own elements while the overlay is open in a scope, the overlay closes and leaves focus there. | auto |
+| R127 | When the page moves focus into an embedded frame while the overlay is open, in a scope or not, the overlay closes and leaves focus in the frame. | auto |
+| R128 | Closing the overlay with Esc shows a focus ring on the page element it returns focus to only if that element had one when the overlay opened. | auto |
+| R129 | On a page that blurs the focused element on Esc but still lets the key through, Esc in the overlay goes up one level at a time. | auto |
+| R130 | With a keyboard extension that blurs an editable element on Esc (like Vimium), Esc while the color picker has focus leaves the color editor, and the overlay keeps the typing. | auto |
 
 ## Palette page and new tab (R2xx)
 

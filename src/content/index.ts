@@ -24,6 +24,10 @@ type Toggle = Extract<Message, { type: 'toggle' }>;
 let host: HTMLElement | undefined;
 let palette: Palette | undefined;
 let previousFocus: HTMLElement | null = null;
+/** Whether it showed a focus ring: a focus() right after a key press (Esc) would draw one on any element. */
+let previousFocusVisible = false;
+/** An Esc reached the palette since the input last lost focus to nowhere. */
+let escaped = false;
 let open = false;
 /** Keeps the palette one size while open, whatever the zoom and display scale. */
 let sizing: Sizer | undefined;
@@ -50,14 +54,19 @@ function build(): void {
   // A page can't read its tab's zoom; the worker can. (Async, so an orphaned copy's throw becomes a rejection.)
   sizing = sizer(host, async () => chrome.runtime.sendMessage<Message, number>({ type: 'zoom' }));
   for (const type of ISOLATED) host.addEventListener(type, stop);
+  host.addEventListener('keydown', (e) => (escaped ||= e.key === 'Escape'));
   document.documentElement.append(host);
   void loadSettings().then((s) => host && applyAppearance(host, s));
 }
 
+/** The focused element, inside shadow roots too (closed ones as well: only its host would keep no focus ring). */
 function deepActiveElement(): HTMLElement | null {
-  let a = document.activeElement;
-  while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
-  return a as HTMLElement | null;
+  let a = document.activeElement as HTMLElement | null;
+  for (;;) {
+    const inner = a && chrome.dom.openOrClosedShadowRoot(a)?.activeElement;
+    if (!inner) return a;
+    a = inner as HTMLElement;
+  }
 }
 
 /** Returns false if the palette couldn't keep focus (e.g. the page traps it), and is closed. */
@@ -66,7 +75,10 @@ function show({ results, zoom, edit, scope }: Toggle): boolean {
   if (!open) place();
   // Switching modes while open keeps the focus saved at the first open (now it's the palette's).
   const wasOpen = open;
-  if (!wasOpen) previousFocus = deepActiveElement();
+  if (!wasOpen) {
+    previousFocus = deepActiveElement();
+    previousFocusVisible = !!previousFocus?.matches(':focus-visible');
+  }
   open = true;
   sizing!.start(zoom);
   // One task: results render and the panel shows in the same frame.
@@ -88,11 +100,21 @@ function show({ results, zoom, edit, scope }: Toggle): boolean {
 function blurred(to?: EventTarget | null): void {
   // Vimium handles Esc in an editable element by blurring it, and the page never sees the key.
   // Focus going nowhere while the window keeps it is that (or a page script's blur): act as Esc.
+  // Focus moving into a frame also has no target here. The frame becomes the active element later
+  // in this task (a cross-site one after even microtasks), so decide in the next.
   if (open && !to && document.hasFocus()) {
-    palette!.escape();
-    if (!open) return; // Esc at the top level closes.
-    palette!.focus();
-    if (palette!.focused) return;
+    escaped = false;
+    setTimeout(() => {
+      if (!open || palette!.focused) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && a !== document.documentElement) return hide(false);
+      // A page that blurs on Esc but lets the key through: the palette already went up a level.
+      if (!escaped) palette!.escape();
+      if (!open) return; // Esc at the top level closes.
+      palette!.focus();
+      if (!palette!.focused) hide(false);
+    });
+    return;
   }
   hide(false);
 }
@@ -108,7 +130,7 @@ function hide(restoreFocus: boolean): void {
   // Leave the dialog `place()` put it in: page code owns that subtree.
   if (host!.parentNode !== document.documentElement) document.documentElement.append(host!);
   palette!.reset();
-  if (restoreFocus) previousFocus?.focus?.({ preventScroll: true });
+  if (restoreFocus) previousFocus?.focus?.({ preventScroll: true, focusVisible: previousFocusVisible });
   previousFocus = null;
 }
 

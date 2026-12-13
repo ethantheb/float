@@ -168,6 +168,9 @@ export class Palette {
       this.#preview();
     });
     on(this.#picker, 'change', () => this.#input.focus());
+    // A script's blur (Vimium's Esc) must reach the host as the input's would. Not while the window is
+    // away, which may be the picker's own dialog.
+    on(this.#picker, 'blur', (e) => opts.page || e.relatedTarget === this.#input || !document.hasFocus() || opts.onClose(false, e.relatedTarget));
     on(this.#picker, 'keydown', (e) => {
       this.#input.focus();
       this.#onKey(e);

@@ -15,6 +15,9 @@
   position: absolute;
   inset: 0;
 }
+:host([data-blur-webpage]) .backdrop {
+  backdrop-filter: blur(6px);
+}
 
 /* Colors, shared with the welcome box. */
 .panel,

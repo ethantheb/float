@@ -78,8 +78,11 @@ interface Row {
 export interface PaletteOptions {
   /** True on the extension's own palette page (new tab / fallback), false for the in-page overlay. */
   page: boolean;
-  /** Asks the host to hide the palette. `restoreFocus` is false when focus already moved elsewhere. */
-  onClose(restoreFocus: boolean): void;
+  /**
+   * Asks the host to hide the palette. `restoreFocus` is false when the input lost focus, and `to`
+   * is where focus went (null when nowhere in this document, e.g. a script's `blur()`).
+   */
+  onClose(restoreFocus: boolean, to?: EventTarget | null): void;
 }
 
 export class Palette {
@@ -119,6 +122,10 @@ export class Palette {
     return this.#replace ? 'edit' : (this.#scope ?? '');
   }
 
+  focus(): void {
+    this.#input.focus({ preventScroll: true });
+  }
+
   /** The input has focus (its root's, so it holds while the window is in the background). */
   get focused(): boolean {
     return (this.#input.getRootNode() as ShadowRoot).activeElement === this.#input;
@@ -135,7 +142,7 @@ export class Palette {
     this.#addRows(MAX_ROWS);
     this.#chip = el('span', 'chip');
     this.#chip.hidden = true;
-    on(this.#chip, 'click', () => this.#escape());
+    on(this.#chip, 'click', () => this.escape());
     this.#foot = el('div', 'foot');
     this.#foot.hidden = true;
     this.#picker = el('input', 'picker');
@@ -155,7 +162,7 @@ export class Palette {
     on(this.#input, 'input', () => (this.#editing ? this.#preview() : this.#query(this.#input.value)));
     on(this.#input, 'keydown', (e) => this.#onKey(e));
     // The native color picker takes focus while open; that blur mustn't close the overlay.
-    on(this.#input, 'blur', (e) => opts.page || e.relatedTarget === this.#picker || opts.onClose(false));
+    on(this.#input, 'blur', (e) => opts.page || e.relatedTarget === this.#picker || opts.onClose(false, e.relatedTarget));
     on(this.#picker, 'input', () => {
       this.#input.value = this.#picker.value;
       this.#preview();
@@ -314,7 +321,7 @@ export class Palette {
   }
 
   /** Esc or the chip: stop editing, go up a level, or close. */
-  #escape(): void {
+  escape(): void {
     if (this.#editing) this.#finishEdit(false);
     else if (this.#options || this.#bang || this.#scope) this.#back();
     else this.#opts.onClose(true);
@@ -546,7 +553,7 @@ export class Palette {
       // Results for what was typed haven't arrived yet: act once they do.
       if (this.#shown !== this.#sent) this.#pendingEnter = e.shiftKey;
       else this.#activate(this.#selected, e.shiftKey);
-    } else if (k === 'Escape') this.#escape();
+    } else if (k === 'Escape') this.escape();
     // Held keys don't repeat these: Backspace would leave the mode, and each step is a quota-limited write.
     else if (deleteChip) {
       if (!e.repeat) this.#back();

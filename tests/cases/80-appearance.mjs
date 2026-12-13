@@ -159,3 +159,37 @@ req('R805', 'With the system set to reduce motion, the selection highlight moves
   t.ok(await onSelected(ov), 'already back on the previous row');
   t.equal(await slides(ov), 1, 'no slides');
 });
+
+req('R806', 'With Animations on Follow system the selection highlight slides unless the system is set to reduce motion; On slides it even then, and Off never does.', async (t) => {
+  const { page, ov } = await rowsOverlay(t);
+  const reduce = (on) => page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }]);
+  const motion = async (value) => {
+    await t.settings({ motion: value });
+    await t.waitFor(() => ov.eval((root, v) => root.host.dataset.motion === v, value), { what: `Animations: ${value}` });
+  };
+  /** Moves the selection, and says whether the highlight slid there. */
+  const moved = async (key) => {
+    const before = await slides(ov);
+    await ov.press(key);
+    const at = await onSelected(ov);
+    await t.waitFor(() => onSelected(ov), { what: 'highlight on the selected row' });
+    return !at && (await slides(ov)) === before + 1;
+  };
+
+  // Follow system (the default): slides, unless the system reduces motion.
+  t.ok(await moved('ArrowDown'), 'Follow system: slides');
+  await reduce(true);
+  t.equal(await moved('ArrowUp'), false, 'Follow system, reduced motion: no slide');
+
+  // On: slides even with reduced motion.
+  await motion('on');
+  t.ok(await moved('ArrowDown'), 'On, reduced motion: slides');
+
+  // Off: never, even without reduced motion.
+  await reduce(false);
+  t.ok(await moved('ArrowUp'), 'On: slides');
+  await motion('off');
+  t.equal(await moved('ArrowDown'), false, 'Off: no slide');
+  await motion('system');
+  t.ok(await moved('ArrowUp'), 'Follow system again: slides');
+});

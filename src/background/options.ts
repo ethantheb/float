@@ -6,6 +6,7 @@ import { displayUrl, hostOf, isWebUrl, toUrl } from './url';
 
 type Choices<T extends string> = readonly (readonly [T, string])[];
 const THEMES: Choices<Settings['theme']> = [['auto', 'Follow browser'], ['dark', 'Dark'], ['light', 'Light']];
+const MOTIONS: Choices<Settings['motion']> = [['system', 'Follow system'], ['on', 'On'], ['off', 'Off']];
 const NEW_TABS: Choices<Settings['newTab']> = [['float', 'Float'], ['browser', 'Browser default'], ['url', 'Custom URL']];
 /** Tab sources can also be searched without being listed while nothing is typed. */
 const TAB_SOURCE: Choices<'on' | 'typed' | 'off'> = [['on', 'On'], ['typed', 'When typed'], ['off', 'Off']];
@@ -116,6 +117,12 @@ export async function optionRows(text: string, s: Settings, menu?: string): Prom
       value: s.blurWebpage ? 'On' : 'Off',
       help: 'Blur the webpage behind Float while the overlay is open.',
     }),
+    row('Animations', 'motion animation slide reduce appearance', {
+      key: 'motion',
+      control: 'choice',
+      value: nameOf(MOTIONS, s.motion),
+      help: "Slide the selection between rows. Follow system leaves them out when the system's settings reduce motion.",
+    }),
     row('Edit colors', 'color colour appearance background text muted border selection accent', {
       key: 'colors',
       control: 'menu',
@@ -191,6 +198,7 @@ export function applySetting(s: Settings, key: string, by = 1, value = ''): Sett
   const next: Settings = { ...s, colors: { ...s.colors }, sources: { ...s.sources } };
   if (key === 'theme') next.theme = step(THEMES, s.theme, by);
   else if (key === 'blurWebpage') next.blurWebpage = !s.blurWebpage;
+  else if (key === 'motion') next.motion = step(MOTIONS, s.motion, by);
   else if (key === 'newTab') next.newTab = step(NEW_TABS, s.newTab, by);
   else if (key === 'focusNewTab') next.focusNewTab = !s.focusNewTab;
   else if (key === 'bangs') next.bangs = !s.bangs;

@@ -177,9 +177,23 @@
   background: var(--c-selected);
   transform: translateY(calc(var(--sel, 0) * 48px));
 }
-@media (prefers-reduced-motion: no-preference) {
-  .slide > .hl {
-    transition: transform 100ms cubic-bezier(0.3, 0.7, 0.4, 1);
+.slide > .hl {
+  transition: transform var(--motion, 100ms) cubic-bezier(0.3, 0.7, 0.4, 1);
+}
+/* Scrolling the selected row into view (options mode) glides too, rather than jumping under the slide. */
+.slide {
+  scroll-behavior: var(--scroll, smooth);
+}
+/* The Animations setting (`data-motion`): Off, or Follow system when the system reduces motion. */
+:host([data-motion='off']) {
+  --motion: 0s;
+  --scroll: auto;
+}
+/* (Not On, rather than Follow system: also before the settings have loaded.) */
+@media (prefers-reduced-motion: reduce) {
+  :host(:not([data-motion='on'])) {
+    --motion: 0s;
+    --scroll: auto;
   }
 }
 .row.disabled .text {

@@ -461,6 +461,8 @@ export class Palette {
     if (keep) this.#selected = Math.max(0, Math.min(this.#selected, results.length - 1));
     else {
       this.#selected = 0;
+      // New rows start at the top at once (`.slide` scrolls smoothly).
+      this.#list.classList.remove('slide');
       this.#list.scrollTop = 0;
     }
     this.#render();

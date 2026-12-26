@@ -58,9 +58,10 @@ Vanilla TypeScript, bundled with esbuild, no runtime dependencies. Add libraries
 - **Don't add service worker listeners that fire on routine browsing** (`history.onVisited`, `tabs.onUpdated`, …). They wake the worker on every navigation. Catch up lazily when the palette opens instead.
 - **Memory must stay bounded.**
   - History index: 5000 entries, LRU.
+  - Last older-history finds, and the last query's best matches: 20 entries each.
   - Favicon cache: 300 entries.
   - Everything lives in service worker memory, which is freed when the worker goes idle.
-- **`chrome.history.search` scans all history** (tens of ms or more). It's only used in the separate `older` request, whose results are appended below the shown ones. (The exception is the history scope with nothing typed: a text-less search for the newest few entries, which is cheap.)
+- **`chrome.history.search` scans all history** (tens of ms or more). It's only used in the separate `older` request, whose results are appended below the shown ones. Rows it would bring back must stay listed on the next keystroke (`lastOlder`, and `last` in `search.ts` for pages that match only by their words, since the browser ignores punctuation), or they vanish and come back on every key. (The exception is the history scope with nothing typed: a text-less search for the newest few entries, which is cheap.)
 - **The palette is complete in its first visible frame.** The `toggle`/`focus` messages carry the empty-query results; the overlay renders them and shows in one task. Nothing async between showing and painting. The palette page stays transparent (`.pending`) until its first results render.
 - **Rows never reorder after they're shown, and Enter acts on what's visible.** An Enter pressed before results arrive waits for them.
 - **Palette page URLs:**

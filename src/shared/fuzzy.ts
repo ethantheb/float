@@ -21,6 +21,17 @@ export function score(q: string, t: string): number {
   return n ? sum / n : 0;
 }
 
+/**
+ * For a query with punctuation, matches its words alone, as the browser's history search does: each must
+ * start a word of either text (or be one, if shorter than 3 letters). Null when there's none to ignore.
+ */
+export function wordMatcher(q: string): ((a: string, b: string) => boolean) | null {
+  const words = q.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  if (!words || words === q) return null;
+  const tests = words.split(' ').map((w) => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${w}${w.length < 3 ? '(?![\\p{L}\\p{M}\\p{N}])' : ''}`, 'u'));
+  return (a, b) => tests.every((r) => r.test(a) || r.test(b));
+}
+
 function tokenScore(q: string, t: string): number {
   // Shorter targets win ties.
   const fit = 1 - Math.min(t.length, 200) / 2000;

@@ -30,9 +30,23 @@ let syncing: Promise<Map<string, HistoryEntry>> | null = null;
 /** Bumped when history is deleted, so an in-flight sync doesn't resurrect removed entries. */
 let generation = 0;
 
+/** What the last `findOlder` found, newest first. */
+let older: HistoryEntry[] = [];
+
 chrome.history.onVisitRemoved.addListener(() => {
   index = null;
+  older = [];
   generation++;
+});
+
+const toEntry = ({ url = '', title = '', visitCount = 0, typedCount = 0 }: chrome.history.HistoryItem): HistoryEntry => ({
+  url,
+  title,
+  visits: visitCount,
+  typed: typedCount,
+  t: title.toLowerCase(),
+  d: displayUrl(url).toLowerCase(),
+  generic: namesOnlySite(title, url),
 });
 
 /**
@@ -65,10 +79,10 @@ async function sync(): Promise<Map<string, HistoryEntry>> {
   const map = index ?? new Map<string, HistoryEntry>();
   // Results are newest first; insert oldest first so recency order is kept.
   for (let i = items.length - 1; i >= 0; i--) {
-    const { url, title = '', visitCount = 0, typedCount = 0 } = items[i];
+    const { url } = items[i];
     if (!url || isOwnPage(url)) continue;
     map.delete(url);
-    map.set(url, { url, title, visits: visitCount, typed: typedCount, t: title.toLowerCase(), d: displayUrl(url).toLowerCase(), generic: namesOnlySite(title, url) });
+    map.set(url, toEntry(items[i]));
   }
   while (map.size > MAX_HISTORY) map.delete(map.keys().next().value!);
 
@@ -76,6 +90,21 @@ async function sync(): Promise<Map<string, HistoryEntry>> {
   lastSync = now;
   return map;
 }
+
+/** Searches all history, past the index too: slow (see `index`). Newest first. */
+export async function findOlder(text: string): Promise<HistoryEntry[]> {
+  const gen = generation;
+  const items = await chrome.history.search({ text, startTime: 0, maxResults: 20 });
+  const found = items.filter((h) => h.url && !isOwnPage(h.url)).map(toEntry);
+  if (gen === generation) older = found;
+  return found;
+}
+
+/**
+ * What the last `findOlder` found, newest first. The next keystroke likely matches it too: listed at
+ * once, its rows stay, rather than going until another slow search brings them back.
+ */
+export const lastOlder = (): HistoryEntry[] => older;
 
 /** The index if it's loaded, without waiting for or starting a load. */
 export const peekHistory = (): Map<string, HistoryEntry> | null => index;

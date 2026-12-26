@@ -88,6 +88,11 @@ One behavior per row, in the form the user would see it. Status is exactly `auto
 | R323 | An unloaded or discarded tab at a well-known site, with no title of its own or from history or bookmarks, is titled with the site's name, such as Gmail for mail.google.com. | auto |
 | R324 | A history page titled only with its site's name, such as `Example` or `(3) Example` on example.test, at a URL other than the homepage, is listed after the homepage and pages with real titles, even when visited more often. | auto |
 | R325 | Another browser's scheme for its pages, such as `helium://flags` or `brave://fl`, is read as `chrome://`: it lists that browser page above the search row, and Enter opens it. | auto |
+| R326 | Punctuation that matches nothing is ignored: each dash typed after `float-` keeps the pages matching `float` listed, without the list shrinking in between. | auto |
+| R327 | Pages older than the history index, once listed, stay listed without a gap as more of their URL is typed. | auto |
+| R328 | Typing the same text again keeps the same top row: a page older than the history index stays below the search row each time. | auto |
+| R329 | A page older than the history index that contains the typed text, such as `x-ray`, is listed even when many newer pages match only its words. | auto |
+| R330 | Combining marks are part of their word: typing `हिन्दी` doesn't keep pages listed that only share its consonants. | auto |
 
 ## Bangs (R4xx)
 

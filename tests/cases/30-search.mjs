@@ -439,3 +439,116 @@ req('R325', "Another browser's scheme for its pages, such as `helium://flags` or
   await t.waitFor(async () => (await flagsTabs()) === 1, { what: 'chrome://flags opened' });
   t.ok(true, 'Enter opened chrome://flags');
 });
+
+/** Records how many rows each render shows from now on, so a list that shrinks for a moment counts too. */
+const watchRows = (v) =>
+  v.eval((root) => {
+    const list = root.querySelector('.list');
+    globalThis.shownRows = [];
+    // Runs once a render is done, before it paints.
+    new MutationObserver(() => shownRows.push([...list.querySelectorAll('.row')].filter((r) => !r.hidden).length)).observe(list, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+/** Types `text` and returns the row counts shown from then until its results, and any late ones, are in. */
+async function countsFor(t, v, text) {
+  await v.eval(() => void (globalThis.shownRows = []));
+  await v.type(text);
+  const full = await v.value();
+  await v.waitRows((rows) => rows.some((r) => r.sub === SEARCH_SUB && r.title === full), `results for "${full}"`);
+  // The older history the palette then asks for has arrived once the worker answers the same request made now.
+  await v.page.evaluate((q) => chrome.runtime.sendMessage({ type: 'older', id: 0, text: q, exclude: [] }), full);
+  await v.eval(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return v.eval(() => shownRows);
+}
+
+/** Visits `old`, then enough other pages to push them out of the index (5000), then `recent`; returns the palette page, with the index loaded. */
+async function pastIndex(t, old, recent = []) {
+  await t.evalSw(async (first, last) => {
+    for (const url of first) await chrome.history.addUrl({ url });
+    await Promise.all(Array.from({ length: 5100 }, (_, i) => chrome.history.addUrl({ url: `https://new.example.test/${i}` })));
+    for (const url of last) await chrome.history.addUrl({ url });
+  }, old, recent);
+  const v = await t.palettePage();
+  await askUntil(v, 'new', (r) => r.length === 8);
+  await v.press('Backspace', 'Backspace', 'Backspace');
+  return v;
+}
+
+req('R326', 'Punctuation that matches nothing is ignored: each dash typed after `float-` keeps the pages matching `float` listed, without the list shrinking in between.', async (t) => {
+  const pages = Array.from({ length: 10 }, (_, i) => `https://dashes.example.test/float/${i}`);
+  for (const url of pages) await addHistory(t, url);
+  const v = await t.palettePage();
+  await askUntil(v, 'float', (r) => r.length === 8);
+  await watchRows(v);
+  // The opposite first: a letter that matches nothing does shrink the list, and the recorder sees it.
+  t.equal(Math.min(...(await countsFor(t, v, 'q'))), 1, 'only the search row for "floatq"');
+  await ask(v, 'float');
+  await v.waitRows((r) => r.length === 8, 'the pages again');
+
+  for (const text of ['float-', 'float--', 'float---', 'float----']) {
+    const counts = await countsFor(t, v, '-');
+    t.equal(await v.value(), text);
+    t.ok(counts.length > 0, `rows rendered for "${text}"`);
+    t.equal(Math.min(...counts), 8, `rows shown while typing "${text}": ${counts}`);
+    t.equal((await v.rows()).filter((r) => r.title.startsWith('dashes.example.test/float/')).length, 7, `the pages are listed for "${text}"`);
+  }
+});
+
+req('R327', 'Pages older than the history index, once listed, stay listed without a gap as more of their URL is typed.', async (t) => {
+  const v = await pastIndex(t, Array.from({ length: 10 }, (_, i) => `https://old.example.test/zebra/${i}`));
+  await watchRows(v);
+  // The opposite first: found only by the slower search, they come after the first rows.
+  const first = await countsFor(t, v, 'zeb');
+  t.ok(Math.min(...first) < 8, `not in the index: rows shown for "zeb": ${first}`);
+  await v.waitRows((r) => r.length === 8, 'the old pages');
+
+  for (const letter of 'ra') {
+    const counts = await countsFor(t, v, letter);
+    t.ok(counts.length > 0, `rows rendered after "${letter}"`);
+    t.equal(Math.min(...counts), 8, `rows shown while typing "${letter}": ${counts}`);
+  }
+  t.equal((await v.titles()).filter((x) => x.startsWith('old.example.test/zebra/')).length, 7, 'the old pages are listed');
+});
+
+req('R328', 'Typing the same text again keeps the same top row: a page older than the history index stays below the search row each time.', async (t) => {
+  const v = await pastIndex(t, ['https://zebra.example.test/old'], ['https://quagga.example.test/recent']);
+  // The opposite first: a page in the index whose URL starts with the text does go above the search row.
+  t.equal((await ask(v, 'quagga'))[0].title, 'quagga.example.test/recent', 'a recent page is first');
+
+  await ask(v, 'zebra');
+  const first = await v.waitTitles((x) => x.includes('zebra.example.test/old'), 'the old page');
+  t.equal(first[0], 'zebra', 'the search row is first');
+  // Again: now the old page is known already.
+  await v.press('Backspace');
+  await v.waitTitles((x) => x[0] === 'zebr' && x.includes('zebra.example.test/old'), 'results for "zebr"');
+  await v.type('a');
+  const again = await v.waitTitles((x) => x.includes('zebra') && x.includes('zebra.example.test/old'), 'the old page again');
+  t.deepEqual(again, first, 'the same rows, in the same order');
+});
+
+req('R329', 'A page older than the history index that contains the typed text, such as `x-ray`, is listed even when many newer pages match only its words.', async (t) => {
+  const old = 'old.example.test/x-ray-machine';
+  const words = (i) => `n${i}.example.test/x/${i}/ray`;
+  const v = await pastIndex(t, [`https://${old}`], Array.from({ length: 10 }, (_, i) => `https://${words(i)}`));
+  // At once, and slowly enough for each letter's results (and the late ones) to come before the next.
+  for (const delay of [0, 200]) {
+    await v.press(...Array((await v.value()).length).fill('Backspace'));
+    await v.page.keyboard.type('x-ray', { delay });
+    const titles = await v.waitTitles((x) => x.includes('x-ray') && x.length === 8, `the rows for "x-ray" (${delay}ms a key)`);
+    t.ok(titles.some((x) => /^n\d\.example\.test\/x\//.test(x)), 'pages matching only its words are listed too');
+    t.equal(titles[1], old, `the page with the text comes first of them (${delay}ms a key): ${titles}`);
+  }
+});
+
+req('R330', "Combining marks are part of their word: typing `हिन्दी` doesn't keep pages listed that only share its consonants.", async (t) => {
+  await bookmark(t, 'हिन्दी भाषा', 'https://one.example.test/');
+  await bookmark(t, 'दिन हो नहीं', 'https://two.example.test/');
+  const v = await t.palettePage();
+  // The opposite first: both have its first letter.
+  let titles = titlesOf(await ask(v, 'ह'));
+  t.includes(titles, 'हिन्दी भाषा');
+  t.includes(titles, 'दिन हो नहीं');
+  await v.type('िन्दी');
+  titles = await v.waitTitles((x) => x.includes('हिन्दी'), 'results for the whole word');
+  t.includes(titles, 'हिन्दी भाषा');
+  t.excludes(titles, 'दिन हो नहीं');
+});

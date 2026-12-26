@@ -1,10 +1,10 @@
-import { normalize, score } from '../shared/fuzzy';
+import { normalize, score, wordMatcher } from '../shared/fuzzy';
 import { SCOPES, type QueryResponse, type Result, type ResultKind, type ScopeKey } from '../shared/messages';
 import { sourceListed, sourceOn, type Settings } from '../shared/settings';
 import { findBang, type BangMatch } from './bangs';
 import { CHROME_PAGES } from './chromePages';
 import { favicon } from './favicons';
-import { getHistory, peekHistory, type HistoryEntry } from './history';
+import { findOlder, getHistory, lastOlder, peekHistory, type HistoryEntry } from './history';
 import { knownSiteName } from './siteNames';
 import { asChromeUrl, displayUrl, hostOf, isOwnPage, toUrl } from './url';
 
@@ -27,6 +27,18 @@ interface Bookmark {
   t: string;
   d: string;
 }
+
+/**
+ * The last query's best matches (up to MAX_LAST, so a few more than were listed), with their ranks. With
+ * punctuation that matches nothing (`float--`), the browser's history search still finds pages by their
+ * words, but late: the rows would go and come back with each `-`. So these stay if their words match.
+ * Only these: others could crowd out better matches the late search finds.
+ */
+let last = new Map<string, number>();
+const MAX_LAST = 20;
+
+/** How well a page matches, by its lowercased title or display URL. */
+const match = (q: string, t: string, d: string) => Math.max(score(q, t), score(q, d) * 0.95);
 
 let bookmarkCache: Bookmark[] | null = null;
 const dropBookmarks = () => {
@@ -180,12 +192,15 @@ export async function searchOlder(text: string, exclude: string[], from: From, s
   const slots = MAX_RESULTS - exclude.length;
   if (!q || slots <= 0 || from?.incognito || !sourceOn(settings, 'history')) return [];
   const shown = new Set(exclude);
-  const found = (await chrome.history.search({ text: q, startTime: 0, maxResults: 20 }))
-    .filter((h): h is chrome.history.HistoryItem & { url: string } => !!h.url && !shown.has(h.url) && !isOwnPage(h.url))
-    .map((h) => ({ h, s: Math.max(score(q, (h.title ?? '').toLowerCase()), score(q, displayUrl(h.url).toLowerCase())) }))
+  // The matches these are added to: by the time they're found, another query may have replaced them.
+  const matches = last;
+  const found = (await findOlder(q))
+    .filter((h) => !shown.has(h.url))
+    .map((h) => ({ h, s: match(q, h.t, h.d) }))
     .sort((a, b) => b.s - a.s)
     .slice(0, slots);
-  return withIcons(found.map(({ h }) => pageResult('history', h.title ?? '', h.url)), from);
+  for (const { h } of found) matches.set(h.url, matches.size);
+  return withIcons(found.map(({ h }) => pageResult('history', h.title, h.url)), from);
 }
 
 /** `scope` narrows the search to one source: nothing else is searched, and there's no search or options row. */
@@ -225,11 +240,15 @@ async function rank(text: string, settings: Settings, from: From, withTabs = tru
   // Keyed by URL so each page appears once; earlier (higher-priority) kinds win.
   // Results are only built for matches: history alone is thousands of entries per keystroke.
   const byUrl = new Map<string, Candidate>();
-  /** `t`/`d` are the lowercased title and display URL. */
-  const add = (url: string, t: string, d: string, weight: number, make: () => Result, opts: { bonus?: number; promotable?: 'title' | 'url' | false } = {}) => {
-    const s = Math.max(score(q, t), score(q, d) * 0.95);
-    if (!s) return;
-    const total = s * weight + (opts.bonus ?? 0);
+  const hasWords = wordMatcher(q);
+  /** `t`/`d` are the lowercased title and display URL. `older`: from `lastOlder`. */
+  const add = (url: string, t: string, d: string, weight: number, make: () => Result, opts: { bonus?: number; promotable?: 'title' | 'url' | false; older?: boolean } = {}) => {
+    const s = match(q, t, d);
+    const at = last.get(url);
+    if (!s && (at === undefined || !hasWords?.(t, d))) return;
+    // Below the rest: older history, as when it's first found and added there. Last: pages that only match
+    // by their words, in the order they were.
+    const total = !s ? -2 - at! : opts.older ? s - 1 : s * weight + (opts.bonus ?? 0);
     const promotable = opts.promotable ?? 'title';
     const promote = promotable !== false && q.length >= 2 && (d.startsWith(q) || (promotable === 'title' && t.startsWith(q)));
     const prev = byUrl.get(url);
@@ -283,10 +302,14 @@ async function rank(text: string, settings: Settings, from: From, withTabs = tru
     if (h.generic) add(h.url, h.t, h.d, 0.5, make, { promotable: false });
     else add(h.url, h.t, h.d, 1, make, { bonus: frecency, promotable: 'url' });
   }
+  for (const h of showHistory ? lastOlder() : []) add(h.url, h.t, h.d, 1, () => pageResult('history', h.title, h.url), { promotable: false, older: true });
 
   // The search or open row takes one slot, except in a scope.
   const limit = scope ? MAX_RESULTS : MAX_RESULTS - 1;
-  const ranked = [...byUrl.values()].sort((a, b) => b.score - a.score).slice(0, limit);
+  const sorted = [...byUrl].sort(([, a], [, b]) => b.score - a.score);
+  // (Not incognito's, so they don't outlive the window.)
+  if (!incognito) last = new Map(sorted.slice(0, MAX_LAST).map(([url], i) => [url, i]));
+  const ranked = sorted.slice(0, limit).map(([, c]) => c);
   const results = ranked.map((c) => c.result);
   // A bang is an explicit choice of action, so nothing outranks it.
   if (scope) return { results, more: showHistory && ranked.length < limit };
